@@ -63,13 +63,13 @@ No additional packages are required.
 Clone the repository
 
 ```bash
-git clone https://github.com/Dhairya012-P/wifi-network-scanner.git
+git clone https://github.com/Dhairya012-P/Universal_Network_Scanner.git
 ```
 
 Move into the project
 
 ```bash
-cd wifi-network-scanner
+cd Universal_Network_Scanner
 ```
 
 ---
