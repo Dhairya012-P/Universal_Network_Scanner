@@ -1,16 +1,21 @@
-# Universal Network Scanner
+<h1 align="center">Universal Network Scanner</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.8%2B-blue.svg">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-success.svg">
-  <img src="https://img.shields.io/badge/Dependencies-None-brightgreen.svg">
-  <img src="https://img.shields.io/badge/License-MIT-yellow.svg">
+  <strong>Zero-dependency Wi-Fi/LAN discovery &amp; Layer-2 security auditor — built purely with Python's standard library.</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.8%2B-4E6851?style=for-the-badge&logo=python&logoColor=DCC9A9">
+  <img src="https://img.shields.io/badge/Dependencies-Zero-B83A2D?style=for-the-badge">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-4E6851?style=for-the-badge">
+  <img src="https://img.shields.io/badge/License-MIT-DCC9A9?style=for-the-badge">
   <a href="https://github.com/Dhairya012-P/Universal_Network_Scanner/actions/workflows/ci.yml">
     <img src="https://github.com/Dhairya012-P/Universal_Network_Scanner/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
 </p>
 
-A beginner-friendly, cross-platform **Wi-Fi / LAN device scanner and Layer-2 security checker** written using **only Python's built-in standard library**. It shows every phone, laptop, and router connected to your local Wi-Fi, identifies device brands, flags privacy-randomized MAC addresses, and checks for duplicate-MAC spoofing—through a **Web Dashboard**, a **Desktop Window**, or the **Terminal**.
+> No `scapy`. No `flask`. No `npm`. No `sudo`.  
+> One pure-Python tool with a **Web Dashboard**, a **Tkinter Desktop GUI**, and a **CLI** that finds quiet devices, flags randomized MACs, and checks your LAN for duplicate-MAC spoofing.
 
 ---
 
@@ -208,6 +213,12 @@ MIT License — see [LICENSE](LICENSE).
 
 ---
 
-## Author
+## Built By
 
-**Dhairya Poojara** — B.Tech Computer Science (Cyber Security) · [GitHub](https://github.com/Dhairya012-P)
+**Dhairya Poojara** (`@Dhairya012-P`)  
+*B.Tech Computer Science (Cyber Security)*
+
+Focused on building practical, lightweight cybersecurity tools and full-stack software from first principles—understanding how protocols behave underneath before reaching for heavy frameworks.
+
+- **GitHub:** [github.com/Dhairya012-P](https://github.com/Dhairya012-P)
+- **Other Projects:** [Breathwise-AI](https://github.com/Dhairya012-P/Breathwise-AI) · [HackBaroda](https://github.com/Dhairya012-P/HackBaroda) · [event-registration-system](https://github.com/Dhairya012-P/event-registration-system)
