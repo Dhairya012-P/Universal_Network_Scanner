@@ -142,7 +142,7 @@ class TestScanAndCli(unittest.TestCase):
         self.assertEqual(rc, 2)
 
 
-class TestPhase1SecurityIntelligence(unittest.TestCase):
+class TestDraft2SecurityIntelligence(unittest.TestCase):
     def test_randomized_mac_detection(self):
         self.assertFalse(wifi_scanner.is_randomized_mac("08:63:32:61:FB:C3"))
         self.assertFalse(wifi_scanner.is_randomized_mac("B8:27:EB:11:22:33"))

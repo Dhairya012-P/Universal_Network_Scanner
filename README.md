@@ -128,13 +128,13 @@ python wifi_scanner.py --csv -o devices.csv
 
 ## Roadmap & Version Tags
 
-| Version Tag | Phase | Status |
-|---|---|---|
-| `v0.1-draft1` | Baseline Scanner + Web Dashboard & Desktop GUI | Completed |
-| `v0.2-phase1` | ARP Spoofing Check, Randomized MAC Detection & OUI Vendor Lookup | **Current** |
-| `v0.3-phase2` | Trusted Baseline (`baseline.json`) & Rogue/Missing Device Alerts | Planned |
-| `v0.4-phase3` | On-Demand Host Port Scan, RTT Latency & Exposure Rating | Planned |
-| `v1.0-phase4` | mDNS/SSDP Discovery & Standalone HTML/Markdown Audit Report | Planned |
+| Version Tag | Draft | What It Adds | Status |
+|---|---|---|---|
+| `v0.1-draft1` | **Draft 1** | Baseline Scanner + Web Dashboard & Desktop GUI | Completed |
+| `v0.2-draft2` | **Draft 2** | ARP Spoofing Check, Randomized MAC Detection & OUI Vendor Lookup | **Current** |
+| `v0.3-draft3` | **Draft 3** | Trusted Baseline (`baseline.json`) & Rogue/Missing Device Alerts | Planned |
+| `v0.4-draft4` | **Draft 4** | On-Demand Host Port Scan, RTT Latency & Exposure Rating | Planned |
+| `v1.0-draft5` | **Draft 5** | mDNS/SSDP Discovery & Standalone HTML/Markdown Audit Report | Planned |
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
@@ -146,7 +146,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 Universal_Network_Scanner/
 ├── .github/workflows/
 │   └── ci.yml               # Cross-platform GitHub Actions test workflow
-├── wifi_scanner.py          # Core scanner engine, Phase 1 checks & CLI
+├── wifi_scanner.py          # Core scanner engine, Draft 2 checks & CLI
 ├── web_ui.py                # Built-in Python web server + async scan API
 ├── desktop_ui.py            # Native Tkinter desktop GUI app
 ├── static/
@@ -156,7 +156,7 @@ Universal_Network_Scanner/
 │   ├── web-inspector.png    # Host Inspector output preview
 │   └── desktop-gui.png      # Desktop Tkinter GUI output preview
 ├── tests/
-│   ├── test_wifi_scanner.py # Unit tests for scanner, parsers & Phase 1 checks
+│   ├── test_wifi_scanner.py # Unit tests for scanner, parsers & Draft 2 checks
 │   └── test_ui.py           # Unit tests for Web API & Desktop GUI helpers
 ├── pyproject.toml           # Optional package install config (pip install -e .)
 ├── requirements.txt         # Notes zero external dependencies

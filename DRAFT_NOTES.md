@@ -1,10 +1,10 @@
-# Draft 2 — Universal Network Scanner + Phase 1 (Layer-2 Security & MAC Intelligence)
+# Draft 2 — Universal Network Scanner (Layer-2 Security & MAC Intelligence)
 
 ## What `draft2` Contains
 
-`draft2` starts from a full copy of `draft1` and implements **Phase 1 only** (zero extra scan time, pure Python standard library):
+`draft2` starts from a full copy of `draft1` and adds **Layer-2 Security & MAC Intelligence** (zero extra scan time, pure Python standard library):
 
-### New Features Added in Phase 1
+### New Features Added in Draft 2
 1. **ARP Spoofing / Duplicate-MAC Integrity Check (`analyze_arp_integrity()`):**
    - Inspects discovered devices for multiple distinct IPs claiming the same normalized MAC address (classic ARP cache poisoning / MITM indicator).
    - Outputs `ARP INTEGRITY: CLEAN` or `WARNING: N duplicate MAC(s) detected (possible ARP spoofing)` in CLI table output, `/api/scan` JSON (`arp_integrity`), the Web UI telemetry strip (`ARP: CLEAN` / `ARP: SPOOF WARNING`), and the Desktop GUI telemetry bar.
@@ -16,7 +16,7 @@
    - Returns `"Private / Randomized"` when the locally-administered bit is set, or `"Unknown"` if the OUI prefix is unlisted.
    - Added `Vendor` column to CLI table, CSV export, Web UI ledger, and Desktop GUI `Treeview`.
 
-### Not Included Yet (Future Phases)
-- Phase 2: Trusted baseline (`baseline.json`) & rogue/missing device diff
-- Phase 3: On-demand host port scan, RTT latency, & service banner hygiene rating
-- Phase 4: mDNS/SSDP discovery & standalone HTML/Markdown audit report export
+### Planned Next Drafts
+- **Draft 3:** Trusted baseline (`baseline.json`) & rogue/missing device diff
+- **Draft 4:** On-demand host port scan, RTT latency, & service banner hygiene rating
+- **Draft 5:** mDNS/SSDP discovery & standalone HTML/Markdown audit report export
