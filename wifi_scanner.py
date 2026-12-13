@@ -31,6 +31,70 @@ MAX_HOSTS_DEFAULT = 4096
 IGNORED_MACS = {"00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"}
 DEFAULT_TCP_PORTS = (80, 443, 445, 22)
 
+# Compact IEEE globally-administered OUI vendor table (pure stdlib, offline)
+OUI_VENDORS = {
+    "00:0C:29": "VMware",
+    "00:14:22": "Dell",
+    "00:15:5D": "Microsoft Hyper-V",
+    "00:17:9A": "D-Link",
+    "00:1A:8A": "Samsung",
+    "00:1B:21": "Intel",
+    "00:1B:D5": "Cisco",
+    "00:1C:B3": "Apple",
+    "00:1E:0B": "HP",
+    "00:1E:2A": "Netgear",
+    "00:21:CC": "Lenovo",
+    "00:26:99": "Cisco",
+    "00:50:56": "VMware",
+    "00:E0:4C": "Realtek",
+    "04:18:D6": "Ubiquiti",
+    "04:92:26": "ASUS",
+    "08:00:27": "VirtualBox",
+    "18:D6:C7": "TP-Link",
+    "20:4E:7F": "Netgear",
+    "24:0A:C4": "Espressif",
+    "24:A4:3C": "Ubiquiti",
+    "28:6C:07": "Xiaomi",
+    "28:CD:C1": "Raspberry Pi",
+    "2C:56:DC": "ASUS",
+    "30:AE:A4": "Espressif",
+    "3C:22:FB": "Apple",
+    "3C:5A:B4": "Google",
+    "3C:97:0E": "Intel",
+    "3C:D9:2B": "HP",
+    "48:5B:39": "ASUS",
+    "50:C7:BF": "TP-Link",
+    "50:CC:F8": "Samsung",
+    "54:60:09": "Google",
+    "54:EE:75": "Lenovo",
+    "64:09:80": "Xiaomi",
+    "78:8A:20": "Ubiquiti",
+    "7C:9E:BD": "Espressif",
+    "8C:8D:28": "Intel",
+    "94:35:0A": "Samsung",
+    "98:DA:C4": "TP-Link",
+    "A4:2B:8C": "Netgear",
+    "A4:4C:C8": "Intel",
+    "A4:83:E7": "Apple",
+    "A4:CF:12": "Espressif",
+    "AC:22:0B": "ASUS",
+    "B8:27:EB": "Raspberry Pi",
+    "BC:52:B7": "Apple",
+    "C0:25:E9": "TP-Link",
+    "C8:BE:19": "D-Link",
+    "CC:07:AB": "Samsung",
+    "D4:3D:7E": "Intel",
+    "DC:A6:32": "Raspberry Pi",
+    "E4:5F:01": "Raspberry Pi",
+    "EC:08:6B": "TP-Link",
+    "EC:FA:BC": "Espressif",
+    "F0:9F:C2": "Ubiquiti",
+    "F4:5C:89": "Apple",
+    "F4:CF:E2": "Cisco",
+    "F4:F5:D8": "Google",
+    "F8:B1:56": "Dell",
+}
+
 
 def normalize_mac(mac):
     """Normalize MAC addresses to uppercase colon-separated AA:BB:CC:DD:EE:FF."""
@@ -42,6 +106,56 @@ def normalize_mac(mac):
     except ValueError:
         return None
     return ":".join(octets)
+
+
+def is_randomized_mac(mac):
+    """Return True if the MAC has the IEEE 802 locally-administered bit (0x02) set."""
+    norm = normalize_mac(mac)
+    if not norm:
+        return False
+    first_octet = int(norm[:2], 16)
+    return (first_octet & 0x02) != 0
+
+
+def lookup_mac_vendor(mac):
+    """Return vendor name from OUI prefix, or 'Private / Randomized' / 'Unknown'."""
+    norm = normalize_mac(mac)
+    if not norm:
+        return "Unknown"
+    if is_randomized_mac(norm):
+        return "Private / Randomized"
+    return OUI_VENDORS.get(norm[:8], "Unknown")
+
+
+def analyze_arp_integrity(devices):
+    """Detect duplicate MAC addresses across different IPs (potential ARP spoofing)."""
+    mac_to_ips = {}
+    for d in devices:
+        mac = normalize_mac(d.get("mac", ""))
+        ip = d.get("ip")
+        if not mac or not ip or mac in IGNORED_MACS:
+            continue
+        mac_to_ips.setdefault(mac, [])
+        if ip not in mac_to_ips[mac]:
+            mac_to_ips[mac].append(ip)
+
+    duplicates = [
+        {"mac": mac, "ips": sorted(ips, key=ipaddress.ip_address)}
+        for mac, ips in sorted(mac_to_ips.items())
+        if len(ips) > 1
+    ]
+    if duplicates:
+        summary = f"WARNING: {len(duplicates)} duplicate MAC(s) detected (possible ARP spoofing)"
+        status = "warning"
+    else:
+        summary = "ARP INTEGRITY: CLEAN"
+        status = "clean"
+
+    return {
+        "status": status,
+        "duplicate_macs": duplicates,
+        "summary": summary,
+    }
 
 
 def _netmask_to_prefix(mask_str):
@@ -391,12 +505,15 @@ def scan(
 
     devices = []
     for ip in sorted(arp, key=ipaddress.ip_address):
+        mac = arp[ip]
         devices.append(
             {
                 "ip": ip,
-                "mac": arp[ip],
+                "mac": mac,
                 "hostname": names.get(ip, "Unknown"),
                 "status": "active" if ip in responsive else "arp-cached",
+                "vendor": lookup_mac_vendor(mac),
+                "randomized_mac": is_randomized_mac(mac),
             }
         )
     _emit_progress(progress_callback, "done", total_arp, total_arp)
@@ -404,25 +521,32 @@ def scan(
 
 
 def format_table(devices):
-    """Format discovered devices as a human-readable table."""
+    """Format discovered devices as a human-readable table with ARP integrity check."""
     lines = [
-        f"{'IP Address':<18}{'MAC Address':<20}{'Status':<13}{'Hostname'}",
-        "-" * 75,
+        f"{'IP Address':<18}{'MAC Address':<20}{'Status':<13}{'Vendor':<23}{'Hostname'}",
+        "-" * 96,
     ]
     if not devices:
         lines.append("[!] No active devices found on this network range.")
     else:
         for d in devices:
+            vendor = d.get("vendor", lookup_mac_vendor(d["mac"]))
             lines.append(
-                f"{d['ip']:<18}{d['mac']:<20}{d['status']:<13}{d['hostname']}"
+                f"{d['ip']:<18}{d['mac']:<20}{d['status']:<13}{vendor:<23}{d['hostname']}"
             )
+    integrity = analyze_arp_integrity(devices)
+    lines.append("")
+    lines.append(f"[*] {integrity['summary']}")
+    for dup in integrity["duplicate_macs"]:
+        lines.append(f"    ! {dup['mac']} -> {', '.join(dup['ips'])}")
     return "\n".join(lines)
 
 
 def format_csv(devices):
     """Format discovered devices as CSV."""
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=["ip", "mac", "status", "hostname"])
+    fieldnames = ["ip", "mac", "status", "vendor", "randomized_mac", "hostname"]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(devices)
     return buf.getvalue().rstrip("\r\n")

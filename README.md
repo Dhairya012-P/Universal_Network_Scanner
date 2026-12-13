@@ -5,24 +5,29 @@
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-success.svg">
   <img src="https://img.shields.io/badge/Dependencies-None-brightgreen.svg">
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg">
+  <a href="https://github.com/Dhairya012-P/Universal_Network_Scanner/actions/workflows/ci.yml">
+    <img src="https://github.com/Dhairya012-P/Universal_Network_Scanner/actions/workflows/ci.yml/badge.svg" alt="CI">
+  </a>
 </p>
 
-A beginner-friendly, cross-platform **Wi-Fi / LAN device scanner** written using **only Python's built-in standard library**. It shows every phone, laptop, and router connected to your local Wi-Fi—through a **Web Dashboard**, a **Desktop Window**, or the **Terminal**—without installing extra packages or needing administrator/root access.
+A beginner-friendly, cross-platform **Wi-Fi / LAN device scanner and Layer-2 security checker** written using **only Python's built-in standard library**. It shows every phone, laptop, and router connected to your local Wi-Fi, identifies device brands, flags privacy-randomized MAC addresses, and checks for duplicate-MAC spoofing—through a **Web Dashboard**, a **Desktop Window**, or the **Terminal**.
 
 ---
 
 ## What Does This Tool Do? (In Simple Words)
 
-Think of your Wi-Fi like a **hotel hallway** where every device has a room number (its IP address).  
+Think of your Wi-Fi like a **hotel hallway** where every device has a room number (IP address) and an ID badge (MAC address).  
 When you click **Scan**, this tool:
 1. Finds your Wi-Fi range automatically (for example `192.168.1.0/24`).
 2. "Knocks" on every room at the same time to see who answers.
 3. Checks your computer's recent visitor list (the OS ARP cache) so even quiet/sleeping phones can be spotted.
-4. Looks up device names and displays everything on a **live radar map and table**.
+4. Identifies **device brands** (or detects if a phone is wearing a **randomized privacy disguise**) and verifies that **no two devices share the same duplicate ID badge** (`ARP: CLEAN`).
 
 ---
 
 ## Preview
+
+> *IP addresses, MAC addresses, and hostnames in these screenshots are intentionally blurred for privacy.*
 
 ### Web Dashboard (`python wifi_scanner.py --web`)
 ![Universal Network Scanner Web Dashboard](assets/web-dashboard.png)
@@ -32,15 +37,6 @@ When you click **Scan**, this tool:
 
 ### Desktop App (`python wifi_scanner.py --gui`)
 ![Universal Network Scanner Desktop GUI](assets/desktop-gui.png)
-
----
-
-## Why Use This Project?
-
-- **Zero Setup / No `pip install`:** Uses only built-in Python modules (`socket`, `subprocess`, `ipaddress`, `http.server`, `tkinter`).
-- **Works Everywhere:** Runs on Windows, Linux, and macOS.
-- **No Admin / `sudo` Required:** Uses safe OS-level tools (`ping`, `arp -a`, standard sockets).
-- **3 Ways to Run:** Browser Web Dashboard, Native Desktop App, or Command Line.
 
 ---
 
@@ -64,7 +60,7 @@ cd Universal_Network_Scanner
 ```bash
 python wifi_scanner.py --web
 ```
-This starts a local server, opens **`http://127.0.0.1:8765/`** in your browser, and lets you click **`SCAN`** to view the interactive radar map, search devices, click any row to inspect details, or export JSON/CSV.
+Starts a local server and opens **`http://127.0.0.1:8765/`** in your browser. Click **`SCAN`** to view the interactive radar map, search devices, inspect any row, or export JSON/CSV.
 
 #### Option B — Desktop App Window (Tkinter)
 ```bash
@@ -89,15 +85,18 @@ python wifi_scanner.py --csv -o devices.csv
 
 ## Understanding the Results (No Jargon!)
 
-| Column / Tag | What It Means in Plain English |
+| Column / Badge | What It Means in Plain English |
 |---|---|
 | **`IP Address`** | The device's temporary "room number" on your Wi-Fi (e.g., `192.168.1.5`). |
 | **`GW` Badge** | Stands for **Gateway**—this is your main **Wi-Fi Router**. |
 | **`YOU` Badge** | Marks **your own computer** running the scan. |
-| **`MAC Address`** | The device's hardware ID tag (formatted uniformly like `08:63:32:61:FB:C3`). |
+| **`MAC Address`** | The device's hardware ID badge (formatted uniformly like `08:63:32:61:FB:C3`). |
 | **`ACTIVE`** | The device **answered right away** when scanned—definitely online now. |
 | **`CACHED`** | The device **didn't answer directly** (often a locked phone or laptop firewall), but your computer recently saw it on the network. |
-| **`Hostname`** | The device's readable name (e.g., `Harry-s-S23-FE.bbrouter`), or `Unknown` if the device doesn't share a name. |
+| **`VENDOR`** | Brand name (e.g., `TP-Link`, `Apple`, `Intel`, `Raspberry Pi`) from our offline OUI list, or `Unknown` if unlisted. |
+| **`RANDOMIZED`** | Modern phones/laptops wear a temporary **privacy disguise ID** on Wi-Fi so strangers can't track them. The scanner spots this automatically instead of guessing wrong. |
+| **`ARP: CLEAN`** | Security check confirming no two IPs share the same MAC address (`ARP: SPOOF WARNING` flags possible **ARP spoofing / MITM**). |
+| **`Hostname`** | The device's readable name, or `Unknown` if the device doesn't share one. |
 
 ---
 
@@ -122,16 +121,32 @@ python wifi_scanner.py --csv -o devices.csv
 
 1. **Subnet Detection:** Finds your local IP and reads your real subnet mask (`ipconfig` on Windows, `ip addr` on Linux, `ifconfig` on macOS) instead of blindly guessing `/24`.
 2. **Parallel Probing:** Uses a `ThreadPoolExecutor` (64 workers by default) to send 1 ping—and if needed, quick TCP connection checks on ports `80, 443, 445, 22`—so firewalled devices still trigger ARP.
-3. **ARP Table Inspection:** Reads `/proc/net/arp` (Linux) or `arp -a` (Windows/macOS), filters out broadcast/multicast/invalid entries, and normalizes all MACs to uppercase `AA:BB:CC:DD:EE:FF`.
-4. **Reverse DNS Lookup:** Resolves hostnames concurrently using a thread-safe socket timeout.
+3. **ARP Table Inspection & Integrity Check:** Reads `/proc/net/arp` (Linux) or `arp -a` (Windows/macOS), normalizes MACs to `AA:BB:CC:DD:EE:FF`, and checks for duplicate MACs across different IPs.
+4. **MAC Intelligence & Reverse DNS:** Checks bit `0x02` for randomized MACs, looks up manufacturer OUI prefixes offline, and resolves hostnames concurrently.
 
 ---
 
-## Project Structure (What Each File Does)
+## Roadmap & Version Tags
+
+| Version Tag | Phase | Status |
+|---|---|---|
+| `v0.1-draft1` | Baseline Scanner + Web Dashboard & Desktop GUI | Completed |
+| `v0.2-phase1` | ARP Spoofing Check, Randomized MAC Detection & OUI Vendor Lookup | **Current** |
+| `v0.3-phase2` | Trusted Baseline (`baseline.json`) & Rogue/Missing Device Alerts | Planned |
+| `v0.4-phase3` | On-Demand Host Port Scan, RTT Latency & Exposure Rating | Planned |
+| `v1.0-phase4` | mDNS/SSDP Discovery & Standalone HTML/Markdown Audit Report | Planned |
+
+See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+---
+
+## Project Structure
 
 ```text
 Universal_Network_Scanner/
-├── wifi_scanner.py          # Core scanner engine & CLI entry point
+├── .github/workflows/
+│   └── ci.yml               # Cross-platform GitHub Actions test workflow
+├── wifi_scanner.py          # Core scanner engine, Phase 1 checks & CLI
 ├── web_ui.py                # Built-in Python web server + async scan API
 ├── desktop_ui.py            # Native Tkinter desktop GUI app
 ├── static/
@@ -141,11 +156,12 @@ Universal_Network_Scanner/
 │   ├── web-inspector.png    # Host Inspector output preview
 │   └── desktop-gui.png      # Desktop Tkinter GUI output preview
 ├── tests/
-│   ├── test_wifi_scanner.py # Unit tests for core scanning & OS parsers
+│   ├── test_wifi_scanner.py # Unit tests for scanner, parsers & Phase 1 checks
 │   └── test_ui.py           # Unit tests for Web API & Desktop GUI helpers
 ├── pyproject.toml           # Optional package install config (pip install -e .)
 ├── requirements.txt         # Notes zero external dependencies
-├── DRAFT_NOTES.md           # Version notes for this release
+├── CHANGELOG.md             # Version history across drafts/phases
+├── DRAFT_NOTES.md           # Notes for this draft
 ├── LICENSE                  # MIT License
 └── README.md                # This guide
 ```
@@ -154,8 +170,6 @@ Universal_Network_Scanner/
 
 ## Running the Automated Tests
 
-You don't need `pytest`—run Python's built-in test runner:
-
 ```bash
 python -m unittest discover -s tests -v
 ```
@@ -163,7 +177,6 @@ python -m unittest discover -s tests -v
 *(Optional)* Install as a global terminal command:
 ```bash
 pip install -e .
-# Then run from anywhere:
 wifi-scanner --web
 ```
 
@@ -173,12 +186,12 @@ wifi-scanner --web
 
 - **Why does a scan take ~10–12 seconds?**  
   Checking 254 addresses with timeouts takes a few seconds even in parallel. You can speed it up with `-w 128 -t 0.3`.
-- **Why do some devices show `Unknown` for Hostname?**  
-  Many mobile phones and smart TVs don't register names with your router's local DNS.
+- **Why do some devices show `Unknown` for Hostname or Vendor?**  
+  Many phones don't register local DNS names. Under `VENDOR`, `RANDOMIZED` means the device uses a privacy-disguised MAC; `Unknown` means a real factory MAC whose prefix isn't in our compact offline table yet.
 - **Why shouldn't I open `static/index.html` directly by double-clicking it?**  
-  An HTML file alone cannot scan your network. Always run `python wifi_scanner.py --web` (or `python web_ui.py`) so Python performs the real scan.
+  An HTML file alone cannot scan your network. Always run `python wifi_scanner.py --web` (or `python web_ui.py`).
 - **Can this scan someone else's network over the internet?**  
-  No—ARP only works on your **local Wi-Fi / LAN** (same router/switch), which makes it safe and focused for local administration.
+  No—ARP only works on your **local Wi-Fi / LAN** (same router/switch).
 
 ---
 

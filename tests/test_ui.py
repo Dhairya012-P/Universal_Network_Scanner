@@ -91,6 +91,7 @@ class TestWebUI(unittest.TestCase):
 
         self.assertIsNotNone(final)
         self.assertEqual(final["devices"], fake_devices)
+        self.assertEqual(final["arp_integrity"]["status"], "clean")
 
     def test_sync_scan_mode(self):
         fake_devices = [
@@ -102,6 +103,7 @@ class TestWebUI(unittest.TestCase):
         parsed = json.loads(body)
         self.assertEqual(parsed["count"], 1)
         self.assertEqual(parsed["devices"], fake_devices)
+        self.assertEqual(parsed["arp_integrity"]["status"], "clean")
 
     def test_validation_and_404_and_conflict(self):
         status, _ = self._request("/api/scan", method="POST", body={"target": "bad-cidr"})

@@ -1,26 +1,22 @@
-# Draft 1 — Baseline Universal Network Scanner (Core + Tri-Color Web & Desktop UI)
+# Draft 2 — Universal Network Scanner + Phase 1 (Layer-2 Security & MAC Intelligence)
 
-## What `draft1` Contains
+## What `draft2` Contains
 
-`draft1` is the complete baseline release of **Universal Network Scanner** built purely with the Python 3.8+ standard library (zero external dependencies, no admin/root privileges required).
+`draft2` starts from a full copy of `draft1` and implements **Phase 1 only** (zero extra scan time, pure Python standard library):
 
-### Files Included
-- `wifi_scanner.py` — Core cross-platform (Windows / Linux / macOS) LAN/Wi-Fi scanner & CLI:
-  - Auto-detects active subnet prefix length (`ipconfig`, `ip addr`, `ifconfig`) and default gateway (`infer_gateway_ip()`).
-  - Concurrent ICMP ping sweep + TCP fallback probing (`80, 443, 445, 22`) to discover ICMP-blocked devices.
-  - OS ARP cache reader (`/proc/net/arp` + `arp -a`) with uppercase `AA:BB:CC:DD:EE:FF` MAC normalization and invalid/broadcast MAC filtering.
-  - Thread-safe concurrent reverse DNS hostname resolution.
-  - Real-time `progress_callback` milestones (`probing`, `arp`, `dns`, `done`).
-  - Full `argparse` CLI (`--json`, `--csv`, `-o/--output`, `-w/--workers`, `-t/--timeout`, `--ping-only`, `--force`, `--pause`, `--web`, `--gui`).
-- `web_ui.py` & `static/index.html` — Local Web Dashboard (`ThreadingHTTPServer`):
-  - Asymmetric Split-Instrument UI using the `#4E6851` (Sage) / `#DCC9A9` (Sand) / `#B83A2D` (Terracotta) palette.
-  - Interactive SVG Constellation / Radar Scope with bidirectional hover/click sync to the host ledger.
-  - Async scan jobs (`POST /api/scan` → `202` + `GET /api/scan/<job_id>` polling) and `?sync=1` support.
-  - Collapsible `Parameters & Export` tray and click-to-reveal Host Inspector (`Esc`/`×` to dismiss).
-- `desktop_ui.py` — Native Tkinter Desktop GUI mirroring the same `#4E6851` / `#DCC9A9` / `#B83A2D` split-instrument layout, `tk.Canvas` radar scope, `ttk.Treeview` ledger, right-click copy menu, and background worker thread.
-- `tests/test_wifi_scanner.py` & `tests/test_ui.py` — 19 `unittest` unit tests covering scanner logic, parsers, CLI flags, Web API endpoints, and Desktop UI helpers.
-- `pyproject.toml`, `requirements.txt`, `README.md` — Packaging metadata and documentation.
+### New Features Added in Phase 1
+1. **ARP Spoofing / Duplicate-MAC Integrity Check (`analyze_arp_integrity()`):**
+   - Inspects discovered devices for multiple distinct IPs claiming the same normalized MAC address (classic ARP cache poisoning / MITM indicator).
+   - Outputs `ARP INTEGRITY: CLEAN` or `WARNING: N duplicate MAC(s) detected (possible ARP spoofing)` in CLI table output, `/api/scan` JSON (`arp_integrity`), the Web UI telemetry strip (`ARP: CLEAN` / `ARP: SPOOF WARNING`), and the Desktop GUI telemetry bar.
+2. **Randomized / Locally-Administered MAC Detection (`is_randomized_mac()`):**
+   - Checks the IEEE 802 locally-administered bit (`0x02`) on the first MAC byte.
+   - Tags devices using private/randomized Wi-Fi MACs (modern iOS, Android, Windows) with `"randomized_mac": true` and a `RANDOMIZED` badge in the Web UI and Host Inspector.
+3. **Built-in Offline OUI Vendor Lookup (`OUI_VENDORS`, `lookup_mac_vendor()`):**
+   - Resolves common router, laptop, mobile, IoT, and VM manufacturers (Apple, Samsung, Intel, TP-Link, Netgear, ASUS, D-Link, Cisco, Ubiquiti, Espressif, Raspberry Pi, Google, Dell, HP, Lenovo, Xiaomi, Realtek, VMware, VirtualBox, Hyper-V) without external files or API calls.
+   - Returns `"Private / Randomized"` when the locally-administered bit is set, or `"Unknown"` if the OUI prefix is unlisted.
+   - Added `Vendor` column to CLI table, CSV export, Web UI ledger, and Desktop GUI `Treeview`.
 
-### Status
-- All **19 baseline unit tests** pass (`python -m unittest discover -s tests -v`).
-- **Not yet included in `draft1`:** Phase 1+ security intelligence (ARP spoofing duplicate-MAC check, randomized MAC detection, OUI vendor lookup, baseline diff, port audit, or report export).
+### Not Included Yet (Future Phases)
+- Phase 2: Trusted baseline (`baseline.json`) & rogue/missing device diff
+- Phase 3: On-demand host port scan, RTT latency, & service banner hygiene rating
+- Phase 4: mDNS/SSDP discovery & standalone HTML/Markdown audit report export

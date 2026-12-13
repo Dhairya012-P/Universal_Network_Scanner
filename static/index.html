@@ -423,7 +423,7 @@
     .ledger-head,
     .ledger-row {
       display: grid;
-      grid-template-columns: 44px 1.25fr 1.2fr 100px 1.4fr;
+      grid-template-columns: 40px 1.2fr 1.15fr 92px 1fr 1.25fr;
       align-items: center;
       gap: 10px;
       padding: 11px 10px;
@@ -480,6 +480,27 @@
     }
     .tag-gw { background: var(--crimson); color: var(--on-crimson); }
     .tag-you { background: var(--sage); color: var(--sand); }
+    .tag-rand { background: rgba(184, 58, 45, 0.14); color: var(--crimson); border: 1px solid rgba(184, 58, 45, 0.35); }
+
+    .arp-pill {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 3px;
+      letter-spacing: 0.04em;
+    }
+    .arp-clean { background: rgba(78, 104, 81, 0.16); color: var(--sage-deep); border: 1px solid rgba(78, 104, 81, 0.35); }
+    .arp-warn { background: var(--crimson); color: var(--on-crimson); }
+
+    .vendor-cell {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .status-label {
       font-family: var(--mono);
@@ -724,6 +745,7 @@
           <span data-sort="ip">IP ADDRESS ↕</span>
           <span data-sort="mac">MAC ADDRESS ↕</span>
           <span data-sort="status">STATUS ↕</span>
+          <span data-sort="vendor">VENDOR ↕</span>
           <span data-sort="hostname">HOSTNAME ↕</span>
         </div>
         <div id="ledgerBody">
@@ -758,6 +780,7 @@
       gatewayIp: null,
       currentTarget: "192.168.1.0/24",
       devices: [],
+      arpIntegrity: null,
       filterStatus: "all",
       searchQuery: "",
       sortKey: "ip",
@@ -836,6 +859,7 @@
           return (
             d.ip.toLowerCase().includes(q) ||
             d.mac.toLowerCase().includes(q) ||
+            (d.vendor || "").toLowerCase().includes(q) ||
             d.hostname.toLowerCase().includes(q)
           );
         })
@@ -851,11 +875,19 @@
       const total = state.devices.length;
       const active = state.devices.filter((d) => d.status === "active").length;
       const cached = total - active;
+      let arpHtml = "";
+      if (state.arpIntegrity) {
+        const isWarn = state.arpIntegrity.status === "warning";
+        const arpClass = isWarn ? "arp-pill arp-warn" : "arp-pill arp-clean";
+        const arpLabel = isWarn ? "ARP: SPOOF WARNING" : "ARP: CLEAN";
+        arpHtml = `<span class="${arpClass}" title="${escapeHtml(state.arpIntegrity.summary)}">${arpLabel}</span>`;
+      }
       el.telemetryReadout.innerHTML = `
         <span class="metric-item"><strong>${total}</strong>HOSTS</span>
         <span class="metric-item metric-active"><strong>${active}</strong>ACTIVE</span>
         <span class="metric-item metric-cached"><strong>${cached}</strong>CACHED</span>
         <span class="metric-item">${durationSec != null ? durationSec.toFixed(2) + "s" : "—"}</span>
+        ${arpHtml}
       `;
       el.progressFill.style.width = "0%";
     }
@@ -959,6 +991,10 @@
         const selectedClass = state.selectedIp === d.ip ? "selected" : "";
         const isActive = d.status === "active";
         const hostClass = d.hostname === "Unknown" ? "host-cell host-unknown" : "host-cell";
+        const vendor = d.vendor || "Unknown";
+        const vendorHtml = d.randomized_mac
+          ? '<span class="role-tag tag-rand">RANDOMIZED</span>'
+          : escapeHtml(vendor);
 
         return `
           <div class="ledger-row ${selectedClass}" data-ip="${escapeHtml(d.ip)}">
@@ -975,6 +1011,7 @@
               <span class="dot ${isActive ? "dot-active" : "dot-cached"}"></span>
               ${isActive ? "ACTIVE" : "CACHED"}
             </span>
+            <span class="vendor-cell" title="${escapeHtml(vendor)}">${vendorHtml}</span>
             <span class="${hostClass}" title="${escapeHtml(d.hostname)}">${escapeHtml(d.hostname)}</span>
           </div>
         `;
@@ -1017,10 +1054,16 @@
         ? "active (replied to ICMP/TCP probe)"
         : "arp-cached (present in OS ARP cache)";
 
+      const macType = dev.randomized_mac
+        ? "Locally Administered (Randomized)"
+        : "IEEE Global (OUI)";
+
       el.inspTitle.textContent = `Host Inspector — ${dev.ip}`;
       el.inspKv.innerHTML = `
         <span class="kv-key">IPv4</span><span class="kv-val">${escapeHtml(dev.ip)}</span>
         <span class="kv-key">MAC</span><span class="kv-val">${escapeHtml(dev.mac)}</span>
+        <span class="kv-key">VENDOR</span><span class="kv-val">${escapeHtml(dev.vendor || "Unknown")}</span>
+        <span class="kv-key">MAC TYPE</span><span class="kv-val">${escapeHtml(macType)}</span>
         <span class="kv-key">STATUS</span><span class="kv-val">${escapeHtml(statusDesc)}</span>
         <span class="kv-key">HOSTNAME</span><span class="kv-val">${escapeHtml(dev.hostname)}</span>
         <span class="kv-key">ROLE</span><span class="kv-val">${escapeHtml(roleDesc)}</span>
@@ -1070,9 +1113,16 @@
         }
         if (job.phase === "done") {
           state.devices = job.devices || [];
+          state.arpIntegrity = job.arp_integrity || null;
           state.currentTarget = job.target || state.currentTarget;
           state.gatewayIp = job.gateway_ip || state.gatewayIp;
           state.localIp = job.local_ip || state.localIp;
+          if (state.arpIntegrity && state.arpIntegrity.status === "warning") {
+            const dups = state.arpIntegrity.duplicate_macs
+              .map((d) => `${d.mac} (${d.ips.join(", ")})`)
+              .join("; ");
+            showError(`${state.arpIntegrity.summary}: ${dups}`);
+          }
           el.scopeReadout.textContent = state.currentTarget;
           el.exportJsonBtn.disabled = state.devices.length === 0;
           el.exportCsvBtn.disabled = state.devices.length === 0;
@@ -1175,9 +1225,11 @@
     });
 
     el.exportCsvBtn.addEventListener("click", () => {
-      const header = "ip,mac,status,hostname";
+      const header = "ip,mac,status,vendor,randomized_mac,hostname";
       const lines = state.devices.map((d) =>
-        [d.ip, d.mac, d.status, d.hostname].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")
+        [d.ip, d.mac, d.status, d.vendor || "Unknown", Boolean(d.randomized_mac), d.hostname]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(",")
       );
       downloadFile("network_scan.csv", [header, ...lines].join("\n"), "text/csv");
     });

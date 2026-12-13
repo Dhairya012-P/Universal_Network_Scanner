@@ -109,6 +109,8 @@ class TestScanAndCli(unittest.TestCase):
                     "mac": "08:63:32:61:FB:C3",
                     "hostname": "host-192.168.1.1",
                     "status": "active",
+                    "vendor": "Unknown",
+                    "randomized_mac": False,
                 }
             ],
         )
@@ -138,6 +140,42 @@ class TestScanAndCli(unittest.TestCase):
     def test_cli_invalid_cidr_returns_2(self):
         rc = wifi_scanner.main(["not-a-cidr"])
         self.assertEqual(rc, 2)
+
+
+class TestPhase1SecurityIntelligence(unittest.TestCase):
+    def test_randomized_mac_detection(self):
+        self.assertFalse(wifi_scanner.is_randomized_mac("08:63:32:61:FB:C3"))
+        self.assertFalse(wifi_scanner.is_randomized_mac("B8:27:EB:11:22:33"))
+        self.assertTrue(wifi_scanner.is_randomized_mac("E2:B8:C9:4B:E3:4F"))
+        self.assertTrue(wifi_scanner.is_randomized_mac("0A:AE:F4:92:48:75"))
+        self.assertTrue(wifi_scanner.is_randomized_mac("CA:36:D6:54:FA:D9"))
+        self.assertFalse(wifi_scanner.is_randomized_mac("invalid"))
+
+    def test_lookup_mac_vendor(self):
+        self.assertEqual(wifi_scanner.lookup_mac_vendor("B8:27:EB:01:02:03"), "Raspberry Pi")
+        self.assertEqual(wifi_scanner.lookup_mac_vendor("50-C7-BF-AA-BB-CC"), "TP-Link")
+        self.assertEqual(wifi_scanner.lookup_mac_vendor("E2:B8:C9:4B:E3:4F"), "Private / Randomized")
+        self.assertEqual(wifi_scanner.lookup_mac_vendor("08:63:32:61:FB:C3"), "Unknown")
+
+    def test_analyze_arp_integrity(self):
+        clean_devices = [
+            {"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3"},
+            {"ip": "192.168.1.5", "mac": "E2:B8:C9:4B:E3:4F"},
+        ]
+        res_clean = wifi_scanner.analyze_arp_integrity(clean_devices)
+        self.assertEqual(res_clean["status"], "clean")
+        self.assertEqual(res_clean["duplicate_macs"], [])
+
+        spoof_devices = [
+            {"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3"},
+            {"ip": "192.168.1.50", "mac": "08:63:32:61:FB:C3"},
+        ]
+        res_warn = wifi_scanner.analyze_arp_integrity(spoof_devices)
+        self.assertEqual(res_warn["status"], "warning")
+        self.assertEqual(
+            res_warn["duplicate_macs"],
+            [{"mac": "08:63:32:61:FB:C3", "ips": ["192.168.1.1", "192.168.1.50"]}],
+        )
 
 
 if __name__ == "__main__":

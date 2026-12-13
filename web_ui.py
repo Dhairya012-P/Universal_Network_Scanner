@@ -99,6 +99,7 @@ class ScanJobStore:
                 "started_at": time.perf_counter(),
                 "elapsed_seconds": 0.0,
                 "devices": [],
+                "arp_integrity": None,
                 "error": None,
             }
             self.active_job_id = job_id
@@ -121,6 +122,7 @@ class ScanJobStore:
                 return
             job["phase"] = "done"
             job["devices"] = devices
+            job["arp_integrity"] = wifi_scanner.analyze_arp_integrity(devices)
             job["completed"] = len(devices)
             job["total"] = len(devices)
             job["elapsed_seconds"] = round(time.perf_counter() - job["started_at"], 2)
@@ -251,6 +253,7 @@ def make_handler(job_store):
                         "local_ip": wifi_scanner.get_local_ip(),
                         "duration_seconds": round(time.perf_counter() - started, 3),
                         "count": len(devices),
+                        "arp_integrity": wifi_scanner.analyze_arp_integrity(devices),
                         "devices": devices,
                     },
                 )

@@ -51,7 +51,10 @@ def filter_devices(devices, status_filter="all", query=""):
         if status_filter != "all" and d.get("status") != status_filter:
             continue
         if q:
-            haystack = f"{d.get('ip', '')} {d.get('mac', '')} {d.get('hostname', '')}".lower()
+            haystack = (
+                f"{d.get('ip', '')} {d.get('mac', '')} "
+                f"{d.get('vendor', '')} {d.get('hostname', '')}"
+            ).lower()
             if q not in haystack:
                 continue
         out.append(d)
@@ -391,7 +394,7 @@ class NetworkScannerApp:
             insertbackground=COLORS["ink"],
             relief="flat",
             font=("Cascadia Code", 9),
-            width=22,
+            width=16,
             highlightbackground=COLORS["sand_line"],
             highlightthickness=1,
         )
@@ -431,7 +434,7 @@ class NetworkScannerApp:
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
 
-        cols = ("role", "ip", "mac", "status", "hostname")
+        cols = ("role", "ip", "mac", "status", "vendor", "hostname")
         self.tree = ttk.Treeview(
             table_frame,
             columns=cols,
@@ -444,9 +447,10 @@ class NetworkScannerApp:
             "ip": "IP ADDRESS",
             "mac": "MAC ADDRESS",
             "status": "STATUS",
+            "vendor": "VENDOR",
             "hostname": "HOSTNAME",
         }
-        widths = {"role": 60, "ip": 140, "mac": 160, "status": 100, "hostname": 220}
+        widths = {"role": 55, "ip": 130, "mac": 150, "status": 85, "vendor": 135, "hostname": 200}
         for col in cols:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
             self.tree.column(col, width=widths[col], anchor="w")
@@ -603,8 +607,10 @@ class NetworkScannerApp:
                     self.scope_info_var.set(self.current_target)
                     active = sum(1 for d in self.devices if d["status"] == "active")
                     cached = len(self.devices) - active
+                    integrity = wifi_scanner.analyze_arp_integrity(self.devices)
+                    arp_tag = "ARP: CLEAN" if integrity["status"] == "clean" else "ARP: SPOOF WARNING"
                     self.telemetry_var.set(
-                        f"{len(self.devices)} HOSTS  ·  {active} ACTIVE  ·  {cached} CACHED  ·  {elapsed:.2f}s"
+                        f"{len(self.devices)} HOSTS  ·  {active} ACTIVE  ·  {cached} CACHED  ·  {elapsed:.2f}s  ·  {arp_tag}"
                     )
                     state_str = "normal" if self.devices else "disabled"
                     self.export_json_btn.configure(state=state_str)
@@ -635,11 +641,12 @@ class NetworkScannerApp:
         for d in rows:
             role = resolve_role(d["ip"], self.gateway_ip, self.local_ip)
             status_label = "ACTIVE" if d["status"] == "active" else "CACHED"
+            vendor = d.get("vendor", wifi_scanner.lookup_mac_vendor(d["mac"]))
             self.tree.insert(
                 "",
                 "end",
                 iid=d["ip"],
-                values=(role, d["ip"], d["mac"], status_label, d["hostname"]),
+                values=(role, d["ip"], d["mac"], status_label, vendor, d["hostname"]),
                 tags=(d["status"],),
             )
 
