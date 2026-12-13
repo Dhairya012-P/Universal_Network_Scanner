@@ -22,6 +22,19 @@ When you click **Scan**, this tool:
 
 ---
 
+## Preview
+
+### Web Dashboard (`python wifi_scanner.py --web`)
+![Universal Network Scanner Web Dashboard](assets/web-dashboard.png)
+
+### Host Inspector (Click any row or radar dot)
+![Host Inspector View](assets/web-inspector.png)
+
+### Desktop App (`python wifi_scanner.py --gui`)
+![Universal Network Scanner Desktop GUI](assets/desktop-gui.png)
+
+---
+
 ## Why Use This Project?
 
 - **Zero Setup / No `pip install`:** Uses only built-in Python modules (`socket`, `subprocess`, `ipaddress`, `http.server`, `tkinter`).
@@ -123,6 +136,10 @@ Universal_Network_Scanner/
 ├── desktop_ui.py            # Native Tkinter desktop GUI app
 ├── static/
 │   └── index.html           # Web Dashboard frontend (HTML/CSS/JS, zero CDN)
+├── assets/
+│   ├── web-dashboard.png    # Web Dashboard output preview
+│   ├── web-inspector.png    # Host Inspector output preview
+│   └── desktop-gui.png      # Desktop Tkinter GUI output preview
 ├── tests/
 │   ├── test_wifi_scanner.py # Unit tests for core scanning & OS parsers
 │   └── test_ui.py           # Unit tests for Web API & Desktop GUI helpers
