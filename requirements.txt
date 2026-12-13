@@ -1,2 +1,2 @@
 # No external dependencies.
-# Python 3.x only.
+# Python 3.8+ standard library only.

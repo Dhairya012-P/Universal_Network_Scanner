@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "universal-network-scanner"
+version = "0.2.0"
+description = "Cross-platform Wi-Fi/LAN scanner using only the Python standard library."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Dhairya Poojara" }]
+dependencies = []
+
+[project.scripts]
+wifi-scanner = "wifi_scanner:main"
+universal-network-scanner = "wifi_scanner:main"
+wifi-scanner-web = "web_ui:main"
+wifi-scanner-gui = "desktop_ui:main"

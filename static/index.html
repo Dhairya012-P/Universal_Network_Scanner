@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal Network Scanner</title>
+  <style>
+    :root {
+      --sage: #4E6851;
+      --sage-deep: #374B3A;
+      --sage-line: #648067;
+      --sage-muted: #B7C4B3;
+
+      --sand: #DCC9A9;
+      --sand-sheet: #E6D7BC;
+      --sand-line: #B09D7C;
+      --ink: #1B221C;
+      --ink-muted: #4D574E;
+
+      --crimson: #B83A2D;
+      --crimson-hover: #9B2D22;
+      --on-crimson: #F7EFE1;
+
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--sans);
+      background: var(--sand);
+      color: var(--ink);
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-columns: minmax(320px, 36%) 1fr;
+      min-height: 100vh;
+    }
+
+    @media (max-width: 920px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ================= LEFT INSTRUMENT SPINE (#4E6851) ================= */
+    .spine {
+      background: var(--sage);
+      color: var(--sand);
+      padding: 24px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      border-right: 2px solid var(--sage-deep);
+    }
+
+    .spine-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--sage-line);
+    }
+
+    .kicker {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      color: var(--sage-muted);
+      margin: 0 0 4px;
+    }
+
+    .spine-header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--sand);
+    }
+
+    .state-tag {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 4px 10px;
+      border-radius: 3px;
+      background: var(--sage-deep);
+      color: var(--sand);
+      border: 1px solid var(--sage-line);
+      white-space: nowrap;
+    }
+
+    .state-tag.sweeping {
+      background: var(--crimson);
+      border-color: var(--crimson);
+      color: var(--on-crimson);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.68; }
+    }
+
+    /* Embedded Constellation / Radar Scope */
+    .scope-panel {
+      background: var(--sage-deep);
+      border: 1px solid var(--sage-line);
+      border-radius: 6px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .scope-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--sage-muted);
+    }
+
+    .scope-svg {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      max-height: 290px;
+      display: block;
+    }
+
+    .node-group { cursor: pointer; }
+    .node-group circle { transition: r 0.12s ease, stroke-width 0.12s ease; }
+
+    /* Command Deck inside Spine */
+    .command-deck {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--sage-line);
+    }
+
+    .cidr-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    .cidr-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .cidr-wrap input {
+      width: 100%;
+      background: var(--sage-deep);
+      border: 1px solid var(--sage-line);
+      color: var(--sand);
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      padding: 10px 34px 10px 12px;
+      border-radius: 4px;
+      outline: none;
+    }
+
+    .cidr-wrap input:focus {
+      border-color: var(--sand);
+    }
+
+    .reset-btn {
+      position: absolute;
+      right: 6px;
+      background: transparent;
+      border: none;
+      color: var(--sage-muted);
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .reset-btn:hover { color: var(--sand); }
+
+    .scan-btn {
+      background: var(--crimson);
+      color: var(--on-crimson);
+      border: none;
+      border-radius: 4px;
+      padding: 0 20px;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .scan-btn:hover:not(:disabled) { background: var(--crimson-hover); }
+    .scan-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .params-toggle {
+      background: transparent;
+      border: 1px solid var(--sage-line);
+      color: var(--sand);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 7px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .params-toggle:hover { background: var(--sage-deep); }
+
+    .params-tray {
+      display: none;
+      background: var(--sage-deep);
+      border: 1px solid var(--sage-line);
+      border-radius: 4px;
+      padding: 12px;
+      gap: 10px;
+      flex-direction: column;
+    }
+    .params-tray.open { display: flex; }
+
+    .param-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .param-field label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--sage-muted);
+      margin-bottom: 4px;
+    }
+
+    .param-field input {
+      width: 100%;
+      background: var(--sage);
+      border: 1px solid var(--sage-line);
+      color: var(--sand);
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      padding: 6px 8px;
+      border-radius: 3px;
+      outline: none;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--sand);
+      cursor: pointer;
+    }
+
+    .export-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--sage-line);
+    }
+
+    .export-btn {
+      background: var(--sage);
+      color: var(--sand);
+      border: 1px solid var(--sage-line);
+      border-radius: 3px;
+      padding: 6px 8px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+    .export-btn:hover:not(:disabled) { border-color: var(--sand); }
+    .export-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* ================= RIGHT EDITORIAL CANVAS (#DCC9A9) ================= */
+    .canvas {
+      background: var(--sand);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .telemetry-strip {
+      padding: 18px 28px 14px;
+      border-bottom: 1px solid var(--sand-line);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      position: relative;
+    }
+
+    .metrics-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 16px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .metric-item strong {
+      font-size: 1.05rem;
+      margin-right: 4px;
+    }
+
+    .metric-active { border-bottom: 2px solid var(--sage); padding-bottom: 2px; }
+    .metric-cached { border-bottom: 2px solid var(--crimson); padding-bottom: 2px; }
+
+    .progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 3px;
+      background: transparent;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--crimson);
+      transition: width 0.15s ease;
+    }
+
+    .filter-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--sand-line);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      padding: 5px 22px 5px 2px;
+      width: 210px;
+      outline: none;
+    }
+    .search-box input:focus { border-bottom-color: var(--crimson); }
+    .search-box input::placeholder { color: var(--ink-muted); }
+
+    .clear-search {
+      position: absolute;
+      right: 0;
+      background: transparent;
+      border: none;
+      color: var(--ink-muted);
+      cursor: pointer;
+      display: none;
+      font-size: 0.9rem;
+    }
+    .clear-search.visible { display: block; }
+
+    .mode-tabs {
+      display: flex;
+      gap: 10px;
+    }
+
+    .mode-tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      padding: 4px 2px;
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      color: var(--ink);
+      border-bottom-color: var(--crimson);
+    }
+
+    .error-banner {
+      display: none;
+      margin: 14px 28px 0;
+      padding: 10px 14px;
+      background: rgba(184, 58, 45, 0.14);
+      border-left: 4px solid var(--crimson);
+      color: var(--crimson);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+    }
+    .error-banner.visible { display: block; }
+
+    /* Typographic Host Ledger */
+    .ledger-wrap {
+      flex: 1;
+      padding: 8px 28px 24px;
+      overflow-y: auto;
+    }
+
+    .ledger-head,
+    .ledger-row {
+      display: grid;
+      grid-template-columns: 44px 1.25fr 1.2fr 100px 1.4fr;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 10px;
+      border-bottom: 1px solid var(--sand-line);
+    }
+
+    .ledger-head {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      user-select: none;
+    }
+
+    .ledger-head span[data-sort] { cursor: pointer; }
+    .ledger-head span[data-sort]:hover { color: var(--ink); }
+
+    .ledger-row {
+      cursor: pointer;
+      border-left: 4px solid transparent;
+      transition: background 0.1s ease, border-color 0.1s ease;
+    }
+
+    .ledger-row:hover {
+      background: rgba(78, 104, 81, 0.10);
+    }
+
+    .ledger-row.selected {
+      background: var(--sand-sheet);
+      border-left-color: var(--crimson);
+    }
+
+    .idx-cell {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+    }
+
+    .ip-cell, .mac-cell {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .role-tag {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 2px;
+      letter-spacing: 0.05em;
+    }
+    .tag-gw { background: var(--crimson); color: var(--on-crimson); }
+    .tag-you { background: var(--sage); color: var(--sand); }
+
+    .status-label {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-active { color: var(--sage-deep); }
+    .status-cached { color: var(--crimson); }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-active { background: var(--sage); }
+    .dot-cached { background: var(--crimson); }
+
+    .host-cell {
+      font-size: 0.9rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .host-unknown { color: var(--ink-muted); font-style: italic; }
+
+    .copy-micro {
+      opacity: 0;
+      background: transparent;
+      border: 1px solid var(--sand-line);
+      color: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      padding: 1px 5px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .ledger-row:hover .copy-micro { opacity: 1; }
+    .copy-micro:hover { border-color: var(--crimson); color: var(--crimson); }
+
+    .empty-state {
+      padding: 56px 12px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 0.88rem;
+    }
+
+    @media (max-width: 720px) {
+      .ledger-head { display: none; }
+      .ledger-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .idx-cell { display: none; }
+    }
+
+    /* ================= CLICK-TO-REVEAL HOST INSPECTOR ================= */
+    .inspector-sheet {
+      display: none;
+      background: var(--sand-sheet);
+      border-top: 2px solid var(--crimson);
+      padding: 16px 28px 20px;
+    }
+    .inspector-sheet.open { display: block; }
+
+    .inspector-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .inspector-title {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .inspector-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .insp-btn {
+      background: var(--sand);
+      border: 1px solid var(--sand-line);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 4px 10px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+    .insp-btn:hover { border-color: var(--crimson); color: var(--crimson); }
+
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 780px) {
+      .inspector-grid { grid-template-columns: 1fr; }
+    }
+
+    .kv-list {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 6px 10px;
+      font-size: 0.84rem;
+      align-content: start;
+    }
+    .kv-key {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--ink-muted);
+    }
+    .kv-val {
+      font-family: var(--mono);
+      word-break: break-all;
+    }
+
+    .json-well {
+      background: var(--sage-deep);
+      color: var(--sand);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 12px;
+      border-radius: 4px;
+      margin: 0;
+      overflow-x: auto;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- LEFT INSTRUMENT CONSOLE (#4E6851) -->
+    <aside class="spine">
+      <div>
+        <div class="spine-header">
+          <div>
+            <p class="kicker">NET // INSTRUMENT</p>
+            <h1>Universal Network Scanner</h1>
+          </div>
+          <span id="stateTag" class="state-tag">READY</span>
+        </div>
+
+        <div class="scope-panel" style="margin-top: 16px;">
+          <div class="scope-bar">
+            <span>TOPOLOGY SCOPE</span>
+            <span id="scopeReadout">NO TARGET</span>
+          </div>
+          <svg id="radarSvg" class="scope-svg" viewBox="0 0 300 300" aria-label="Network topology scope"></svg>
+          <div class="scope-bar">
+            <span id="scopeLegend">● ACTIVE (SOLID)  ○ CACHED (DASHED)</span>
+            <span id="scopeOverflow"></span>
+          </div>
+        </div>
+      </div>
+
+      <form id="scanForm" class="command-deck">
+        <div class="cidr-row">
+          <div class="cidr-wrap">
+            <input id="targetInput" type="text" placeholder="192.168.1.0/24" required />
+            <button id="resetCidrBtn" class="reset-btn" type="button" title="Reset to detected subnet">↻</button>
+          </div>
+          <button id="scanBtn" class="scan-btn" type="submit">SCAN</button>
+        </div>
+
+        <button id="paramsToggleBtn" class="params-toggle" type="button">
+          <span>⚙ Parameters &amp; Export</span>
+          <span id="paramsArrow">▾</span>
+        </button>
+
+        <div id="paramsTray" class="params-tray">
+          <div class="param-grid">
+            <div class="param-field">
+              <label for="workersInput">WORKERS</label>
+              <input id="workersInput" type="number" min="1" max="512" value="64" />
+            </div>
+            <div class="param-field">
+              <label for="timeoutInput">TIMEOUT (S)</label>
+              <input id="timeoutInput" type="number" min="0.1" max="10" step="0.1" value="0.5" />
+            </div>
+          </div>
+          <label class="check-item">
+            <input id="pingOnlyCheck" type="checkbox" />
+            ICMP ping only (skip TCP probes)
+          </label>
+          <label class="check-item">
+            <input id="forceCheck" type="checkbox" />
+            Allow large subnets (&gt; 4096 hosts)
+          </label>
+          <div class="export-row">
+            <button id="exportJsonBtn" class="export-btn" type="button" disabled>EXPORT JSON</button>
+            <button id="exportCsvBtn" class="export-btn" type="button" disabled>EXPORT CSV</button>
+          </div>
+        </div>
+      </form>
+    </aside>
+
+    <!-- RIGHT EDITORIAL CANVAS (#DCC9A9) -->
+    <main class="canvas">
+      <div class="telemetry-strip">
+        <div id="telemetryReadout" class="metrics-inline">
+          <span class="metric-item"><strong id="mTotal">0</strong>HOSTS</span>
+          <span class="metric-item metric-active"><strong id="mActive">0</strong>ACTIVE</span>
+          <span class="metric-item metric-cached"><strong id="mCached">0</strong>CACHED</span>
+          <span class="metric-item" id="mTime">—</span>
+        </div>
+
+        <div class="filter-controls">
+          <div class="search-box">
+            <input id="searchInput" type="text" placeholder="Filter IP, MAC, host (/)" />
+            <button id="clearSearchBtn" class="clear-search" type="button" title="Clear">×</button>
+          </div>
+          <div class="mode-tabs">
+            <button class="mode-tab active" data-filter="all" type="button">ALL</button>
+            <button class="mode-tab" data-filter="active" type="button">ACTIVE</button>
+            <button class="mode-tab" data-filter="arp-cached" type="button">CACHED</button>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div id="errorBanner" class="error-banner"></div>
+
+      <div class="ledger-wrap">
+        <div class="ledger-head">
+          <span>#</span>
+          <span data-sort="ip">IP ADDRESS ↕</span>
+          <span data-sort="mac">MAC ADDRESS ↕</span>
+          <span data-sort="status">STATUS ↕</span>
+          <span data-sort="hostname">HOSTNAME ↕</span>
+        </div>
+        <div id="ledgerBody">
+          <div class="empty-state">Awaiting subnet sweep — press SCAN on the console.</div>
+        </div>
+      </div>
+
+      <section id="inspectorSheet" class="inspector-sheet" aria-live="polite">
+        <div class="inspector-top">
+          <div class="inspector-title">
+            <span id="inspTitle">Host Inspector</span>
+          </div>
+          <div class="inspector-actions">
+            <button id="inspCopyIp" class="insp-btn" type="button">Copy IP</button>
+            <button id="inspCopyMac" class="insp-btn" type="button">Copy MAC</button>
+            <button id="inspCopyJson" class="insp-btn" type="button">Copy JSON</button>
+            <button id="inspClose" class="insp-btn" type="button">×</button>
+          </div>
+        </div>
+        <div class="inspector-grid">
+          <div id="inspKv" class="kv-list"></div>
+          <pre id="inspJson" class="json-well"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      defaultNetwork: "192.168.1.0/24",
+      localIp: null,
+      gatewayIp: null,
+      currentTarget: "192.168.1.0/24",
+      devices: [],
+      filterStatus: "all",
+      searchQuery: "",
+      sortKey: "ip",
+      sortAsc: true,
+      selectedIp: null,
+      hoveredIp: null,
+      scanning: false,
+    };
+
+    const el = {
+      stateTag: document.getElementById("stateTag"),
+      scopeReadout: document.getElementById("scopeReadout"),
+      scopeOverflow: document.getElementById("scopeOverflow"),
+      radarSvg: document.getElementById("radarSvg"),
+      scanForm: document.getElementById("scanForm"),
+      targetInput: document.getElementById("targetInput"),
+      resetCidrBtn: document.getElementById("resetCidrBtn"),
+      scanBtn: document.getElementById("scanBtn"),
+      paramsToggleBtn: document.getElementById("paramsToggleBtn"),
+      paramsArrow: document.getElementById("paramsArrow"),
+      paramsTray: document.getElementById("paramsTray"),
+      workersInput: document.getElementById("workersInput"),
+      timeoutInput: document.getElementById("timeoutInput"),
+      pingOnlyCheck: document.getElementById("pingOnlyCheck"),
+      forceCheck: document.getElementById("forceCheck"),
+      exportJsonBtn: document.getElementById("exportJsonBtn"),
+      exportCsvBtn: document.getElementById("exportCsvBtn"),
+      telemetryReadout: document.getElementById("telemetryReadout"),
+      progressFill: document.getElementById("progressFill"),
+      searchInput: document.getElementById("searchInput"),
+      clearSearchBtn: document.getElementById("clearSearchBtn"),
+      errorBanner: document.getElementById("errorBanner"),
+      ledgerBody: document.getElementById("ledgerBody"),
+      inspectorSheet: document.getElementById("inspectorSheet"),
+      inspTitle: document.getElementById("inspTitle"),
+      inspKv: document.getElementById("inspKv"),
+      inspJson: document.getElementById("inspJson"),
+      inspCopyIp: document.getElementById("inspCopyIp"),
+      inspCopyMac: document.getElementById("inspCopyMac"),
+      inspCopyJson: document.getElementById("inspCopyJson"),
+      inspClose: document.getElementById("inspClose"),
+    };
+
+    function ipToNum(ip) {
+      return ip.split(".").reduce((acc, oct) => (acc << 8) + Number(oct), 0) >>> 0;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = String(text);
+      return div.innerHTML;
+    }
+
+    function showError(msg) {
+      el.errorBanner.textContent = msg;
+      el.errorBanner.classList.add("visible");
+    }
+
+    function clearError() {
+      el.errorBanner.textContent = "";
+      el.errorBanner.classList.remove("visible");
+    }
+
+    function roleFor(ip) {
+      if (state.gatewayIp && ip === state.gatewayIp) return "GW";
+      if (state.localIp && ip === state.localIp) return "YOU";
+      return null;
+    }
+
+    function getFilteredDevices() {
+      const q = state.searchQuery.trim().toLowerCase();
+      return state.devices
+        .filter((d) => {
+          if (state.filterStatus !== "all" && d.status !== state.filterStatus) return false;
+          if (!q) return true;
+          return (
+            d.ip.toLowerCase().includes(q) ||
+            d.mac.toLowerCase().includes(q) ||
+            d.hostname.toLowerCase().includes(q)
+          );
+        })
+        .sort((a, b) => {
+          const cmp = state.sortKey === "ip"
+            ? ipToNum(a.ip) - ipToNum(b.ip)
+            : String(a[state.sortKey]).localeCompare(String(b[state.sortKey]));
+          return state.sortAsc ? cmp : -cmp;
+        });
+    }
+
+    function renderTelemetrySummary(durationSec) {
+      const total = state.devices.length;
+      const active = state.devices.filter((d) => d.status === "active").length;
+      const cached = total - active;
+      el.telemetryReadout.innerHTML = `
+        <span class="metric-item"><strong>${total}</strong>HOSTS</span>
+        <span class="metric-item metric-active"><strong>${active}</strong>ACTIVE</span>
+        <span class="metric-item metric-cached"><strong>${cached}</strong>CACHED</span>
+        <span class="metric-item">${durationSec != null ? durationSec.toFixed(2) + "s" : "—"}</span>
+      `;
+      el.progressFill.style.width = "0%";
+    }
+
+    function renderLiveProgress(job) {
+      const phaseLabels = {
+        probing: "PHASE 1/3 · PROBING",
+        arp: "PHASE 2/3 · ARP CACHE",
+        dns: "PHASE 3/3 · REVERSE DNS",
+      };
+      const label = phaseLabels[job.phase] || "SWEEPING";
+      const pct = job.total > 0 ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 20;
+      el.telemetryReadout.innerHTML = `
+        <span class="metric-item"><strong>${label}</strong> (${job.completed}/${job.total}) · ${Number(job.elapsed_seconds || 0).toFixed(1)}s</span>
+      `;
+      el.progressFill.style.width = `${pct}%`;
+    }
+
+    function renderRadar() {
+      const cx = 150, cy = 150;
+      const visible = state.devices.slice(0, 28);
+      const overflow = Math.max(0, state.devices.length - visible.length);
+      el.scopeOverflow.textContent = overflow ? `+${overflow} MORE` : "";
+
+      let svg = `
+        <circle cx="${cx}" cy="${cy}" r="118" fill="none" stroke="#648067" stroke-width="0.8" stroke-dasharray="3 3"/>
+        <circle cx="${cx}" cy="${cy}" r="74" fill="none" stroke="#648067" stroke-width="0.8"/>
+        <line x1="${cx}" y1="16" x2="${cx}" y2="284" stroke="#648067" stroke-width="0.6" opacity="0.6"/>
+        <line x1="16" y1="${cy}" x2="284" y2="${cy}" stroke="#648067" stroke-width="0.6" opacity="0.6"/>
+      `;
+
+      const radial = visible.filter((d) => d.ip !== state.gatewayIp);
+      radial.forEach((d, idx) => {
+        const angle = (idx / Math.max(1, radial.length)) * Math.PI * 2 - Math.PI / 2;
+        const radius = d.status === "active" ? 76 + (idx % 2) * 32 : 112;
+        const x = cx + Math.cos(angle) * radius;
+        const y = cy + Math.sin(angle) * radius;
+        const isSel = state.selectedIp === d.ip || state.hoveredIp === d.ip;
+        const isActive = d.status === "active";
+
+        const lineColor = isSel ? "#B83A2D" : (isActive ? "#DCC9A9" : "#C48A5A");
+        const dash = isActive ? "" : 'stroke-dasharray="4 3"';
+        const dotFill = isSel ? "#B83A2D" : (isActive ? "#DCC9A9" : "#374B3A");
+        const dotStroke = isSel ? "#F7EFE1" : (isActive ? "#DCC9A9" : "#DCC9A9");
+        const r = isSel ? 7 : 5;
+
+        svg += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${lineColor}" stroke-width="${isSel ? 1.8 : 1}" ${dash} opacity="${isSel ? 1 : 0.72}"/>`;
+        svg += `
+          <g class="node-group" data-ip="${escapeHtml(d.ip)}">
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="${dotFill}" stroke="${dotStroke}" stroke-width="1.6"/>
+            <title>${escapeHtml(d.ip)} · ${escapeHtml(d.hostname)}</title>
+          </g>
+        `;
+      });
+
+      const gwSelected = state.gatewayIp && state.selectedIp === state.gatewayIp;
+      svg += `
+        <g class="node-group" data-ip="${escapeHtml(state.gatewayIp || "")}">
+          <circle cx="${cx}" cy="${cy}" r="${gwSelected ? 11 : 9}" fill="#B83A2D" stroke="#F7EFE1" stroke-width="2"/>
+          <text x="${cx}" y="${cy + 22}" text-anchor="middle" fill="#DCC9A9" font-family="monospace" font-size="9">${escapeHtml(state.gatewayIp || "LAN")}</text>
+        </g>
+      `;
+
+      el.radarSvg.innerHTML = svg;
+
+      el.radarSvg.querySelectorAll(".node-group").forEach((g) => {
+        const ip = g.dataset.ip;
+        if (!ip) return;
+        g.addEventListener("mouseenter", () => {
+          const dev = state.devices.find((d) => d.ip === ip);
+          state.hoveredIp = ip;
+          el.scopeReadout.textContent = dev ? `${dev.ip} · ${dev.hostname}` : ip;
+          renderRadar();
+        });
+        g.addEventListener("mouseleave", () => {
+          state.hoveredIp = null;
+          el.scopeReadout.textContent = state.currentTarget;
+          renderRadar();
+        });
+        g.addEventListener("click", () => selectHost(ip));
+      });
+    }
+
+    function renderLedger() {
+      const rows = getFilteredDevices();
+      if (!rows.length) {
+        el.ledgerBody.innerHTML = `<div class="empty-state">${
+          state.devices.length
+            ? "No hosts match the current search or filter."
+            : "Awaiting subnet sweep — press SCAN on the console."
+        }</div>`;
+        return;
+      }
+
+      el.ledgerBody.innerHTML = rows.map((d, idx) => {
+        const num = String(idx + 1).padStart(2, "0");
+        const role = roleFor(d.ip);
+        const roleHtml = role === "GW"
+          ? '<span class="role-tag tag-gw">GW</span>'
+          : (role === "YOU" ? '<span class="role-tag tag-you">YOU</span>' : "");
+        const selectedClass = state.selectedIp === d.ip ? "selected" : "";
+        const isActive = d.status === "active";
+        const hostClass = d.hostname === "Unknown" ? "host-cell host-unknown" : "host-cell";
+
+        return `
+          <div class="ledger-row ${selectedClass}" data-ip="${escapeHtml(d.ip)}">
+            <span class="idx-cell">${num}</span>
+            <span class="ip-cell">
+              ${escapeHtml(d.ip)} ${roleHtml}
+              <button class="copy-micro" type="button" data-copy="${escapeHtml(d.ip)}">COPY</button>
+            </span>
+            <span class="mac-cell">
+              ${escapeHtml(d.mac)}
+              <button class="copy-micro" type="button" data-copy="${escapeHtml(d.mac)}">COPY</button>
+            </span>
+            <span class="status-label ${isActive ? "status-active" : "status-cached"}">
+              <span class="dot ${isActive ? "dot-active" : "dot-cached"}"></span>
+              ${isActive ? "ACTIVE" : "CACHED"}
+            </span>
+            <span class="${hostClass}" title="${escapeHtml(d.hostname)}">${escapeHtml(d.hostname)}</span>
+          </div>
+        `;
+      }).join("");
+
+      el.ledgerBody.querySelectorAll(".ledger-row").forEach((row) => {
+        const ip = row.dataset.ip;
+        row.addEventListener("mouseenter", () => {
+          state.hoveredIp = ip;
+          el.scopeReadout.textContent = ip;
+          renderRadar();
+        });
+        row.addEventListener("mouseleave", () => {
+          state.hoveredIp = null;
+          el.scopeReadout.textContent = state.currentTarget;
+          renderRadar();
+        });
+        row.addEventListener("click", (e) => {
+          const copyBtn = e.target.closest("button[data-copy]");
+          if (copyBtn) {
+            e.stopPropagation();
+            copyText(copyBtn.dataset.copy, copyBtn);
+            return;
+          }
+          selectHost(ip);
+        });
+      });
+    }
+
+    function selectHost(ip) {
+      const dev = state.devices.find((d) => d.ip === ip);
+      if (!dev) return;
+      state.selectedIp = ip;
+      renderLedger();
+      renderRadar();
+
+      const role = roleFor(dev.ip);
+      const roleDesc = role === "GW" ? "Gateway Router" : (role === "YOU" ? "This Machine" : "LAN Host");
+      const statusDesc = dev.status === "active"
+        ? "active (replied to ICMP/TCP probe)"
+        : "arp-cached (present in OS ARP cache)";
+
+      el.inspTitle.textContent = `Host Inspector — ${dev.ip}`;
+      el.inspKv.innerHTML = `
+        <span class="kv-key">IPv4</span><span class="kv-val">${escapeHtml(dev.ip)}</span>
+        <span class="kv-key">MAC</span><span class="kv-val">${escapeHtml(dev.mac)}</span>
+        <span class="kv-key">STATUS</span><span class="kv-val">${escapeHtml(statusDesc)}</span>
+        <span class="kv-key">HOSTNAME</span><span class="kv-val">${escapeHtml(dev.hostname)}</span>
+        <span class="kv-key">ROLE</span><span class="kv-val">${escapeHtml(roleDesc)}</span>
+        <span class="kv-key">SUBNET</span><span class="kv-val">${escapeHtml(state.currentTarget)}</span>
+      `;
+      el.inspJson.textContent = JSON.stringify(dev, null, 2);
+      el.inspectorSheet.classList.add("open");
+    }
+
+    function closeInspector() {
+      state.selectedIp = null;
+      el.inspectorSheet.classList.remove("open");
+      renderLedger();
+      renderRadar();
+    }
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (btn) {
+          const old = btn.textContent;
+          btn.textContent = "OK";
+          setTimeout(() => { btn.textContent = old; }, 800);
+        }
+      } catch (_) {}
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function pollJob(jobId) {
+      while (state.scanning) {
+        const res = await fetch(`/api/scan/${jobId}`);
+        const job = await res.json();
+        if (!res.ok) {
+          throw new Error(job.error || "Lost track of scan job.");
+        }
+        if (job.phase === "error") {
+          throw new Error(job.error || "Scan failed.");
+        }
+        if (job.phase === "done") {
+          state.devices = job.devices || [];
+          state.currentTarget = job.target || state.currentTarget;
+          state.gatewayIp = job.gateway_ip || state.gatewayIp;
+          state.localIp = job.local_ip || state.localIp;
+          el.scopeReadout.textContent = state.currentTarget;
+          el.exportJsonBtn.disabled = state.devices.length === 0;
+          el.exportCsvBtn.disabled = state.devices.length === 0;
+          renderTelemetrySummary(job.elapsed_seconds);
+          renderLedger();
+          renderRadar();
+          return;
+        }
+        renderLiveProgress(job);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+
+    el.scanForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (window.location.protocol === "file:") {
+        showError('Opened via file:// — run "python web_ui.py" or "python wifi_scanner.py --web" to scan live network hosts.');
+        return;
+      }
+      clearError();
+      state.scanning = true;
+      state.selectedIp = null;
+      el.inspectorSheet.classList.remove("open");
+      el.scanBtn.disabled = true;
+      el.scanBtn.textContent = "...";
+      el.stateTag.textContent = "SWEEPING";
+      el.stateTag.classList.add("sweeping");
+
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            target: el.targetInput.value.trim(),
+            workers: Number(el.workersInput.value) || 64,
+            timeout: Number(el.timeoutInput.value) || 0.5,
+            ping_only: el.pingOnlyCheck.checked,
+            force: el.forceCheck.checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to start scan.");
+        }
+        await pollJob(data.job_id);
+      } catch (err) {
+        showError(err.message);
+        renderTelemetrySummary(null);
+      } finally {
+        state.scanning = false;
+        el.scanBtn.disabled = false;
+        el.scanBtn.textContent = "SCAN";
+        el.stateTag.textContent = "READY";
+        el.stateTag.classList.remove("sweeping");
+      }
+    });
+
+    el.paramsToggleBtn.addEventListener("click", () => {
+      const open = el.paramsTray.classList.toggle("open");
+      el.paramsArrow.textContent = open ? "▴" : "▾";
+    });
+
+    el.resetCidrBtn.addEventListener("click", () => {
+      el.targetInput.value = state.defaultNetwork;
+    });
+
+    el.searchInput.addEventListener("input", () => {
+      state.searchQuery = el.searchInput.value;
+      el.clearSearchBtn.classList.toggle("visible", state.searchQuery.length > 0);
+      renderLedger();
+    });
+
+    el.clearSearchBtn.addEventListener("click", () => {
+      el.searchInput.value = "";
+      state.searchQuery = "";
+      el.clearSearchBtn.classList.remove("visible");
+      renderLedger();
+    });
+
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".mode-tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        state.filterStatus = tab.dataset.filter;
+        renderLedger();
+      });
+    });
+
+    document.querySelectorAll(".ledger-head span[data-sort]").forEach((hdr) => {
+      hdr.addEventListener("click", () => {
+        const key = hdr.dataset.sort;
+        state.sortAsc = state.sortKey === key ? !state.sortAsc : true;
+        state.sortKey = key;
+        renderLedger();
+      });
+    });
+
+    el.exportJsonBtn.addEventListener("click", () => {
+      downloadFile("network_scan.json", JSON.stringify(state.devices, null, 2), "application/json");
+    });
+
+    el.exportCsvBtn.addEventListener("click", () => {
+      const header = "ip,mac,status,hostname";
+      const lines = state.devices.map((d) =>
+        [d.ip, d.mac, d.status, d.hostname].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")
+      );
+      downloadFile("network_scan.csv", [header, ...lines].join("\n"), "text/csv");
+    });
+
+    el.inspClose.addEventListener("click", closeInspector);
+    el.inspCopyIp.addEventListener("click", () => {
+      if (state.selectedIp) copyText(state.selectedIp, el.inspCopyIp);
+    });
+    el.inspCopyMac.addEventListener("click", () => {
+      const dev = state.devices.find((d) => d.ip === state.selectedIp);
+      if (dev) copyText(dev.mac, el.inspCopyMac);
+    });
+    el.inspCopyJson.addEventListener("click", () => {
+      const dev = state.devices.find((d) => d.ip === state.selectedIp);
+      if (dev) copyText(JSON.stringify(dev, null, 2), el.inspCopyJson);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && document.activeElement.tagName !== "INPUT") {
+        e.preventDefault();
+        el.searchInput.focus();
+      } else if (e.key === "Escape") {
+        closeInspector();
+        el.paramsTray.classList.remove("open");
+        el.paramsArrow.textContent = "▾";
+      }
+    });
+
+    async function init() {
+      if (window.location.protocol === "file:") {
+        showError('Opened directly as a file — run "python web_ui.py" or "python wifi_scanner.py --web" so the scanner can display real live results.');
+        el.targetInput.value = state.defaultNetwork;
+        renderRadar();
+        return;
+      }
+      try {
+        const res = await fetch("/api/defaults");
+        const data = await res.json();
+        state.defaultNetwork = data.default_network || "192.168.1.0/24";
+        state.localIp = data.local_ip || null;
+        state.gatewayIp = data.gateway_ip || null;
+        state.currentTarget = state.defaultNetwork;
+        el.targetInput.value = state.defaultNetwork;
+        el.scopeReadout.textContent = state.defaultNetwork;
+      } catch (_) {
+        el.targetInput.value = state.defaultNetwork;
+        el.scopeReadout.textContent = state.defaultNetwork;
+      }
+      renderRadar();
+    }
+
+    init();
+  </script>
+</body>
+</html>
