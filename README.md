@@ -136,7 +136,7 @@ python wifi_scanner.py --baseline baseline.json
 
 1. **Subnet Detection:** Finds your local IP and reads your real subnet mask (`ipconfig` on Windows, `ip addr` on Linux, `ifconfig` on macOS) instead of blindly guessing `/24`.
 2. **Parallel Probing:** Uses a `ThreadPoolExecutor` (64 workers by default) to send 1 ping—and if needed, quick TCP connection checks on ports `80, 443, 445, 22`—so firewalled devices still trigger ARP.
-3. **ARP Table Inspection & Integrity Check:** Reads `/proc/net/arp` (Linux) or `arp -a` (Windows/macOS), normalizes MACs to `AA:BB:CC:DD:EE:FF`, and checks for duplicate MACs across different IPs.
+3. **ARP Table Inspection & Integrity Check:** Reads `/proc/net/arp` (Linux) or `arp -a` (Windows/macOS), includes your own active interface (`get_local_mac()` via `ipconfig /all` / `ip` / `ifconfig`) since OS ARP caches omit the local host, normalizes MACs to `AA:BB:CC:DD:EE:FF`, and checks for duplicate MACs across different IPs.
 4. **MAC Intelligence & Reverse DNS:** Checks bit `0x02` for randomized MACs, looks up manufacturer OUI prefixes offline, and resolves hostnames concurrently.
 5. **Trusted Baseline Diff:** Saves known LAN devices to `baseline.json` (`--save-baseline` or **Trust Current LAN** in the UI) and labels future scans as `TRUSTED`, `NEW`, `MAC_CHANGED`, or `MISSING`.
 

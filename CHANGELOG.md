@@ -7,7 +7,8 @@ All drafts of **Universal Network Scanner** are tracked here and tagged in Git.
 - Added **Baseline Diff Engine** (`compare_baseline()`) classifying devices as `TRUSTED`, `NEW` (unknown device), `MAC_CHANGED` (spoof alert with `expected_mac`), and `MISSING` (offline trusted host) across table, JSON, and CSV outputs.
 - Added **Web API Baseline Endpoints** (`GET/POST/DELETE /api/baseline`) and automatic `baseline_report` diffing on `/api/scan` and `/api/scan?sync=1`.
 - Added **`TRUST CURRENT LAN`** / **`CLEAR`** controls, `ALERTS` & `MISSING` filter tabs, radar alert highlights, and inline baseline diff badges in both the **Web Dashboard** and **Tkinter Desktop GUI**.
-- Expanded automated unit tests (`tests/test_wifi_scanner.py` + `tests/test_ui.py`) covering baseline save/load/diff, CLI flags, Web API endpoints, and GUI helpers.
+- Added **Local Interface Discovery** (`get_local_mac()`, `parse_ipconfig_mac()`, `parse_ip_link_mac()`, `parse_ifconfig_mac()`) so the scanning host (`YOU`) appears in scan results even though OS ARP tables omit the local IP.
+- Expanded automated unit tests (`tests/test_wifi_scanner.py` + `tests/test_ui.py` — 28 tests) covering baseline save/load/diff, CLI flags, local MAC parsing, Web API endpoints, and GUI helpers.
 
 ## [v0.2-draft2] — Draft 2: Layer-2 Security & MAC Intelligence
 - Added **ARP Spoofing / Duplicate-MAC Integrity Check** (`analyze_arp_integrity()`) flagging shared MACs across distinct IPs in CLI, Web UI (`ARP: CLEAN` / `ARP: SPOOF WARNING`), and Desktop GUI.

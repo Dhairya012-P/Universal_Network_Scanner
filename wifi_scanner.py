@@ -24,6 +24,7 @@ import re
 import socket
 import subprocess
 import sys
+import uuid
 
 IS_WINDOWS = platform.system().lower() == "windows"
 IS_LINUX = platform.system().lower() == "linux"
@@ -393,6 +394,111 @@ def parse_ifconfig_prefix(output, local_ip):
     return None
 
 
+def parse_ipconfig_mac(output, local_ip):
+    """Extract normalized MAC address for local_ip from Windows `ipconfig /all` output."""
+    current_mac = None
+    mac_re = re.compile(r"((?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2})")
+    for line in output.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":"):
+            current_mac = None
+            continue
+        if re.search(r"Physical Address", line, re.IGNORECASE):
+            m = mac_re.search(line)
+            if m:
+                current_mac = normalize_mac(m.group(1))
+        elif re.search(r"IPv4 Address|IP Address", line, re.IGNORECASE):
+            ip_m = re.search(r"(\d{1,3}(?:\.\d{1,3}){3})", line)
+            if ip_m and ip_m.group(1) == local_ip and current_mac:
+                return current_mac
+    return None
+
+
+def parse_ifconfig_mac(output, local_ip):
+    """Extract normalized MAC address for local_ip from macOS/BSD `ifconfig` output."""
+    current_mac = None
+    matched_ip = False
+    mac_re = re.compile(r"\b(?:ether|lladdr)\s+((?:[0-9a-fA-F]{1,2}:){5}[0-9a-fA-F]{1,2})\b")
+    for line in output.splitlines():
+        if line and not line[0].isspace():
+            if matched_ip and current_mac:
+                return current_mac
+            current_mac = None
+            matched_ip = False
+        mac_m = mac_re.search(line)
+        if mac_m:
+            current_mac = normalize_mac(mac_m.group(1))
+        if re.search(rf"\binet\s+{re.escape(local_ip)}\b", line):
+            matched_ip = True
+            if current_mac:
+                return current_mac
+    if matched_ip and current_mac:
+        return current_mac
+    return None
+
+
+def parse_ip_link_mac(addr_output, link_output, local_ip):
+    """Extract normalized MAC address for local_ip from Linux `ip -o addr` and `ip -o link`."""
+    iface_m = re.search(rf"^\d+:\s+([^\s:]+)\s+inet\s+{re.escape(local_ip)}/\d+", addr_output, re.MULTILINE)
+    if not iface_m:
+        return None
+    iface = iface_m.group(1).split("@")[0]
+    link_m = re.search(
+        rf"^\d+:\s+{re.escape(iface)}(?:@[^\s:]+)?:\s+.*?\blink/ether\s+((?:[0-9a-fA-F]{{2}}:){{5}}[0-9a-fA-F]{{2}})\b",
+        link_output,
+        re.MULTILINE,
+    )
+    return normalize_mac(link_m.group(1)) if link_m else None
+
+
+def get_local_mac(local_ip=None):
+    """Detect the MAC address of the active local interface for local_ip."""
+    if not local_ip:
+        local_ip = get_local_ip()
+    if not local_ip:
+        return None
+    try:
+        if IS_WINDOWS:
+            out = subprocess.run(
+                ["ipconfig", "/all"], capture_output=True, text=True, timeout=5
+            ).stdout
+            mac = parse_ipconfig_mac(out, local_ip)
+            if mac and mac not in IGNORED_MACS:
+                return mac
+        elif IS_LINUX:
+            addr_out = subprocess.run(
+                ["ip", "-o", "-f", "inet", "addr", "show"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+            link_out = subprocess.run(
+                ["ip", "-o", "link", "show"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+            mac = parse_ip_link_mac(addr_out, link_out, local_ip)
+            if mac and mac not in IGNORED_MACS:
+                return mac
+        elif IS_MAC:
+            out = subprocess.run(
+                ["ifconfig"], capture_output=True, text=True, timeout=5
+            ).stdout
+            mac = parse_ifconfig_mac(out, local_ip)
+            if mac and mac not in IGNORED_MACS:
+                return mac
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    node = uuid.getnode()
+    # Skip random RFC 4122 multicast node IDs
+    if (node >> 40) & 0x01 == 0:
+        mac = ":".join(f"{(node >> shift) & 0xFF:02X}" for shift in range(40, -1, -8))
+        if mac not in IGNORED_MACS:
+            return mac
+    return None
+
+
 def _detect_prefix_length(local_ip):
     """Attempt to detect the real subnet prefix length for local_ip."""
     try:
@@ -667,6 +773,24 @@ def scan(
             and not ip_obj.is_multicast
         ):
             arp[ip_str] = mac
+
+    # Ensure the scanning machine itself appears (OS ARP caches omit local interfaces)
+    local_ip = get_local_ip()
+    if local_ip and local_ip not in arp:
+        try:
+            local_obj = ipaddress.ip_address(local_ip)
+            in_net = (
+                local_obj in net
+                and (net.prefixlen >= 31 or (local_obj != net.network_address and local_obj != net.broadcast_address))
+                and not local_obj.is_multicast
+            )
+        except ValueError:
+            in_net = False
+        if in_net:
+            local_mac = get_local_mac(local_ip)
+            if local_mac:
+                arp[local_ip] = local_mac
+                responsive.add(local_ip)
 
     # 3) Resolve hostnames safely (set default timeout once, restore afterward)
     names = {}

@@ -47,6 +47,22 @@ Ethernet adapter Wi-Fi:
         sample = "en0: flags=8863<UP>\n\tinet 172.16.4.20 netmask 0xfffffe00 broadcast 172.16.5.255"
         self.assertEqual(wifi_scanner.parse_ifconfig_prefix(sample, "172.16.4.20"), 23)
 
+    def test_parse_local_mac_parsers(self):
+        win_out = (
+            "Wireless LAN adapter Wi-Fi:\n"
+            "   Physical Address. . . . . . . . . : 4c-23-38-ad-81-91\n"
+            "   IPv4 Address. . . . . . . . . . . : 192.168.58.161(Preferred)\n"
+        )
+        self.assertEqual(wifi_scanner.parse_ipconfig_mac(win_out, "192.168.58.161"), "4C:23:38:AD:81:91")
+        self.assertIsNone(wifi_scanner.parse_ipconfig_mac(win_out, "192.168.58.99"))
+
+        mac_out = "en0: flags=8863<UP>\n\tether a4:83:e7:11:22:33\n\tinet 192.168.1.44 netmask 0xffffff00\n"
+        self.assertEqual(wifi_scanner.parse_ifconfig_mac(mac_out, "192.168.1.44"), "A4:83:E7:11:22:33")
+
+        linux_addr = "3: wlan0    inet 10.0.0.15/24 brd 10.0.0.255 scope global wlan0\n"
+        linux_link = "3: wlan0: <BROADCAST,MULTICAST,UP> mtu 1500 link/ether b8:27:eb:11:22:33 brd ff:ff:ff:ff:ff:ff\n"
+        self.assertEqual(wifi_scanner.parse_ip_link_mac(linux_addr, linux_link, "10.0.0.15"), "B8:27:EB:11:22:33")
+
 
 class TestArpParsing(unittest.TestCase):
     def test_parse_proc_net_arp_filters_zero_mac(self):
@@ -98,6 +114,7 @@ class TestScanAndCli(unittest.TestCase):
         with (
             mock.patch.object(wifi_scanner, "probe_host", side_effect=fake_probe),
             mock.patch.object(wifi_scanner, "get_arp_table", return_value=arp_data),
+            mock.patch.object(wifi_scanner, "get_local_ip", return_value=None),
             mock.patch.object(wifi_scanner, "get_hostname", side_effect=lambda ip: f"host-{ip}"),
         ):
             devices = wifi_scanner.scan("192.168.1.0/29", workers=4, quiet=True)
@@ -116,6 +133,21 @@ class TestScanAndCli(unittest.TestCase):
                 }
             ],
         )
+
+    def test_scan_includes_local_host_when_missing_from_arp(self):
+        arp_data = {"192.168.1.1": "08:63:32:61:FB:C3"}
+        with (
+            mock.patch.object(wifi_scanner, "probe_host", side_effect=lambda ip, *_args: str(ip) == "192.168.1.1"),
+            mock.patch.object(wifi_scanner, "get_arp_table", return_value=arp_data),
+            mock.patch.object(wifi_scanner, "get_local_ip", return_value="192.168.1.5"),
+            mock.patch.object(wifi_scanner, "get_local_mac", return_value="4C:23:38:AD:81:91"),
+            mock.patch.object(wifi_scanner, "get_hostname", side_effect=lambda ip: f"host-{ip}"),
+        ):
+            devices = wifi_scanner.scan("192.168.1.0/29", workers=4, quiet=True)
+
+        self.assertEqual([d["ip"] for d in devices], ["192.168.1.1", "192.168.1.5"])
+        self.assertEqual(devices[1]["mac"], "4C:23:38:AD:81:91")
+        self.assertEqual(devices[1]["status"], "active")
 
     def test_scan_large_subnet_guard(self):
         with self.assertRaises(ValueError):

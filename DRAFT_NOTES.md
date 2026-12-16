@@ -18,6 +18,8 @@
    - Added **`TRUST CURRENT LAN`** and **`CLEAR`** baseline controls in both the Web Dashboard and Tkinter Desktop GUI.
    - Added `GET /api/baseline`, `POST /api/baseline`, and `DELETE /api/baseline` endpoints plus automatic `baseline_report` diffing on `/api/scan`.
    - Added inline baseline badges (`TRUSTED`, `NEW`, `MAC_CHANGED`, `MISSING`), `ALERTS` / `MISSING` filter tabs, and Host Inspector `BASELINE` / `EXPECTED MAC` details.
+4. **Local Interface Discovery (`get_local_mac()`):**
+   - Automatically resolves your own machine's active interface MAC (`ipconfig /all`, `ip link`, `ifconfig`, or `uuid.getnode()` fallback) when inside the scanned subnet so the **`YOU`** host always appears alongside discovered peers (since OS ARP tables omit the local host).
 
 ### Planned Next Drafts
 - **Draft 4:** On-demand host port scan, RTT latency, & service banner hygiene rating
