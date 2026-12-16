@@ -1,22 +1,24 @@
-# Draft 2 — Universal Network Scanner (Layer-2 Security & MAC Intelligence)
+# Draft 3 — Universal Network Scanner (Trusted Baseline & Rogue-Device Alerts)
 
-## What `draft2` Contains
+## What `draft3` Contains
 
-`draft2` starts from a full copy of `draft1` and adds **Layer-2 Security & MAC Intelligence** (zero extra scan time, pure Python standard library):
+`draft3` builds on `draft2` and adds **Trusted Baseline & Rogue-Device Alerts** (*"Who is a stranger on my Wi-Fi?"*) using **100% pure Python standard library**:
 
-### New Features Added in Draft 2
-1. **ARP Spoofing / Duplicate-MAC Integrity Check (`analyze_arp_integrity()`):**
-   - Inspects discovered devices for multiple distinct IPs claiming the same normalized MAC address (classic ARP cache poisoning / MITM indicator).
-   - Outputs `ARP INTEGRITY: CLEAN` or `WARNING: N duplicate MAC(s) detected (possible ARP spoofing)` in CLI table output, `/api/scan` JSON (`arp_integrity`), the Web UI telemetry strip (`ARP: CLEAN` / `ARP: SPOOF WARNING`), and the Desktop GUI telemetry bar.
-2. **Randomized / Locally-Administered MAC Detection (`is_randomized_mac()`):**
-   - Checks the IEEE 802 locally-administered bit (`0x02`) on the first MAC byte.
-   - Tags devices using private/randomized Wi-Fi MACs (modern iOS, Android, Windows) with `"randomized_mac": true` and a `RANDOMIZED` badge in the Web UI and Host Inspector.
-3. **Built-in Offline OUI Vendor Lookup (`OUI_VENDORS`, `lookup_mac_vendor()`):**
-   - Resolves common router, laptop, mobile, IoT, and VM manufacturers (Apple, Samsung, Intel, TP-Link, Netgear, ASUS, D-Link, Cisco, Ubiquiti, Espressif, Raspberry Pi, Google, Dell, HP, Lenovo, Xiaomi, Realtek, VMware, VirtualBox, Hyper-V) without external files or API calls.
-   - Returns `"Private / Randomized"` when the locally-administered bit is set, or `"Unknown"` if the OUI prefix is unlisted.
-   - Added `Vendor` column to CLI table, CSV export, Web UI ledger, and Desktop GUI `Treeview`.
+### New Features Added in Draft 3
+1. **Baseline Save & Load (`save_baseline()`, `load_baseline()`):**
+   - Snapshots trusted LAN devices into JSON (`baseline.json` by default) with schema version, target subnet, UTC timestamp, and normalized MAC addresses.
+   - CLI flags: `--save-baseline [FILE]` (defaults to `baseline.json`) and `--baseline [FILE]` (defaults to `baseline.json`).
+2. **Baseline Diff Engine (`compare_baseline()`):**
+   - Compares any new scan against the saved trusted baseline and labels every device:
+     - `TRUSTED`: Known IP and matching MAC address.
+     - `NEW`: Unknown IP address not present in the baseline (stranger / rogue device alert).
+     - `MAC_CHANGED`: Known IP answering with a different MAC address (spoof alert, records `expected_mac`).
+     - `MISSING`: Previously trusted device absent from the current scan (offline trusted host).
+3. **Web UI & Desktop GUI Integration (`web_ui.py`, `static/index.html`, `desktop_ui.py`):**
+   - Added **`TRUST CURRENT LAN`** and **`CLEAR`** baseline controls in both the Web Dashboard and Tkinter Desktop GUI.
+   - Added `GET /api/baseline`, `POST /api/baseline`, and `DELETE /api/baseline` endpoints plus automatic `baseline_report` diffing on `/api/scan`.
+   - Added inline baseline badges (`TRUSTED`, `NEW`, `MAC_CHANGED`, `MISSING`), `ALERTS` / `MISSING` filter tabs, and Host Inspector `BASELINE` / `EXPECTED MAC` details.
 
 ### Planned Next Drafts
-- **Draft 3:** Trusted baseline (`baseline.json`) & rogue/missing device diff
 - **Draft 4:** On-demand host port scan, RTT latency, & service banner hygiene rating
 - **Draft 5:** mDNS/SSDP discovery & standalone HTML/Markdown audit report export

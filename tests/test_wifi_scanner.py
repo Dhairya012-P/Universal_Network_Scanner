@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -176,6 +178,183 @@ class TestDraft2SecurityIntelligence(unittest.TestCase):
             res_warn["duplicate_macs"],
             [{"mac": "08:63:32:61:FB:C3", "ips": ["192.168.1.1", "192.168.1.50"]}],
         )
+
+
+class TestDraft3Baseline(unittest.TestCase):
+    def test_save_and_load_baseline(self):
+        devices = [
+            {"ip": "192.168.1.10", "mac": "aa-bb-cc-dd-ee-10", "hostname": "laptop"},
+            {"ip": "192.168.1.1", "mac": "08:63:32:61:fb:c3", "hostname": "router.local"},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "nested", "baseline.json")
+            saved = wifi_scanner.save_baseline(path, devices, network="192.168.1.0/24")
+            self.assertEqual(saved["version"], 1)
+            self.assertEqual(saved["network"], "192.168.1.0/24")
+            self.assertEqual([d["ip"] for d in saved["devices"]], ["192.168.1.1", "192.168.1.10"])
+            self.assertEqual(saved["devices"][1]["mac"], "AA:BB:CC:DD:EE:10")
+
+            loaded = wifi_scanner.load_baseline(path)
+            self.assertEqual(loaded["devices"], saved["devices"])
+
+            list_path = os.path.join(tmpdir, "plain_list.json")
+            with open(list_path, "w", encoding="utf-8") as f:
+                json.dump(devices, f)
+            loaded_list = wifi_scanner.load_baseline(list_path)
+            self.assertEqual(len(loaded_list["devices"]), 2)
+
+            bad_path = os.path.join(tmpdir, "bad.json")
+            with open(bad_path, "w", encoding="utf-8") as f:
+                f.write("{not-json")
+            with self.assertRaises(ValueError):
+                wifi_scanner.load_baseline(bad_path)
+
+            with self.assertRaises(ValueError):
+                wifi_scanner.load_baseline(os.path.join(tmpdir, "missing.json"))
+
+    def test_compare_baseline_labels(self):
+        baseline = {
+            "version": 1,
+            "network": "192.168.1.0/24",
+            "devices": [
+                {"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3", "hostname": "router"},
+                {"ip": "192.168.1.20", "mac": "11:22:33:44:55:66", "hostname": "nas"},
+                {"ip": "192.168.1.30", "mac": "AA:BB:CC:DD:EE:30", "hostname": "printer"},
+            ],
+        }
+        current = [
+            {"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3", "hostname": "router", "status": "active"},
+            {"ip": "192.168.1.20", "mac": "DE:AD:BE:EF:00:01", "hostname": "nas", "status": "active"},
+            {"ip": "192.168.1.99", "mac": "E2:B8:C9:4B:E3:99", "hostname": "Unknown", "status": "active"},
+        ]
+
+        report = wifi_scanner.compare_baseline(current, baseline)
+        self.assertEqual(report["status"], "alert")
+        self.assertEqual(
+            report["counts"],
+            {"TRUSTED": 1, "NEW": 1, "MAC_CHANGED": 1, "MISSING": 1},
+        )
+        by_ip = {d["ip"]: d for d in report["devices"]}
+        self.assertEqual(by_ip["192.168.1.1"]["baseline_status"], "TRUSTED")
+        self.assertEqual(by_ip["192.168.1.20"]["baseline_status"], "MAC_CHANGED")
+        self.assertEqual(by_ip["192.168.1.20"]["expected_mac"], "11:22:33:44:55:66")
+        self.assertEqual(by_ip["192.168.1.99"]["baseline_status"], "NEW")
+        self.assertEqual(len(report["missing_devices"]), 1)
+        self.assertEqual(report["missing_devices"][0]["ip"], "192.168.1.30")
+        self.assertEqual(report["missing_devices"][0]["baseline_status"], "MISSING")
+        self.assertEqual(report["missing_devices"][0]["status"], "missing")
+
+        clean_report = wifi_scanner.compare_baseline(
+            [
+                {"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3", "hostname": "router", "status": "active"},
+                {"ip": "192.168.1.20", "mac": "11:22:33:44:55:66", "hostname": "nas", "status": "active"},
+                {"ip": "192.168.1.30", "mac": "AA:BB:CC:DD:EE:30", "hostname": "printer", "status": "active"},
+            ],
+            baseline,
+        )
+        self.assertEqual(clean_report["status"], "clean")
+
+        degraded_report = wifi_scanner.compare_baseline(
+            [{"ip": "192.168.1.1", "mac": "08:63:32:61:FB:C3", "hostname": "router", "status": "active"}],
+            baseline,
+        )
+        self.assertEqual(degraded_report["status"], "degraded")
+
+    def test_cli_save_and_compare_baseline(self):
+        trusted_scan = [
+            {
+                "ip": "192.168.1.1",
+                "mac": "08:63:32:61:FB:C3",
+                "hostname": "router.local",
+                "status": "active",
+                "vendor": "Unknown",
+                "randomized_mac": False,
+            },
+            {
+                "ip": "192.168.1.10",
+                "mac": "B8:27:EB:11:22:33",
+                "hostname": "pi.local",
+                "status": "active",
+                "vendor": "Raspberry Pi",
+                "randomized_mac": False,
+            },
+        ]
+        second_scan = [
+            {
+                "ip": "192.168.1.1",
+                "mac": "08:63:32:61:FB:C3",
+                "hostname": "router.local",
+                "status": "active",
+                "vendor": "Unknown",
+                "randomized_mac": False,
+            },
+            {
+                "ip": "192.168.1.55",
+                "mac": "E2:B8:C9:4B:E3:4F",
+                "hostname": "Unknown",
+                "status": "active",
+                "vendor": "Private / Randomized",
+                "randomized_mac": True,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_path = os.path.join(tmpdir, "baseline.json")
+            out_json = os.path.join(tmpdir, "diff.json")
+            out_csv = os.path.join(tmpdir, "diff.csv")
+
+            with mock.patch.object(wifi_scanner, "scan", return_value=trusted_scan):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_save = wifi_scanner.main(["192.168.1.0/24", "--save-baseline", base_path, "--json"])
+            self.assertEqual(rc_save, 0)
+            self.assertTrue(os.path.exists(base_path))
+
+            with mock.patch.object(wifi_scanner, "scan", return_value=second_scan):
+                rc_diff = wifi_scanner.main(
+                    ["192.168.1.0/24", "--baseline", base_path, "--json", "-o", out_json]
+                )
+                rc_csv = wifi_scanner.main(
+                    ["192.168.1.0/24", "--baseline", base_path, "--csv", "-o", out_csv]
+                )
+            self.assertEqual(rc_diff, 0)
+            self.assertEqual(rc_csv, 0)
+
+            report = wifi_scanner.compare_baseline(
+                [
+                    {
+                        "ip": "192.168.1.1",
+                        "mac": "DE:AD:BE:EF:00:01",
+                        "hostname": "router.local",
+                        "status": "active",
+                        "vendor": "Unknown",
+                    }
+                ],
+                wifi_scanner.load_baseline(base_path),
+            )
+            table_out = wifi_scanner.format_table(report["devices"], baseline_report=report)
+            self.assertIn("MAC_CHANGED", table_out)
+            self.assertIn("MISSING", table_out)
+            self.assertIn("expected 08:63:32:61:FB:C3", table_out)
+
+            with open(out_json, encoding="utf-8") as f:
+                diff_rows = json.load(f)
+            labels = {d["ip"]: d["baseline_status"] for d in diff_rows}
+            self.assertEqual(
+                labels,
+                {
+                    "192.168.1.1": "TRUSTED",
+                    "192.168.1.55": "NEW",
+                    "192.168.1.10": "MISSING",
+                },
+            )
+
+            with open(out_csv, encoding="utf-8") as f:
+                csv_text = f.read()
+            self.assertIn("baseline_status", csv_text)
+            self.assertIn("MISSING", csv_text)
+
+            rc_missing = wifi_scanner.main(["192.168.1.0/24", "--baseline", os.path.join(tmpdir, "nope.json")])
+            self.assertEqual(rc_missing, 2)
 
 
 if __name__ == "__main__":

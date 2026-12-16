@@ -205,6 +205,42 @@
     .scan-btn:hover:not(:disabled) { background: var(--crimson-hover); }
     .scan-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
+    .baseline-deck-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    .trust-btn {
+      background: var(--sage-deep);
+      color: var(--sand);
+      border: 1px solid var(--sage-line);
+      border-radius: 4px;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .trust-btn:hover:not(:disabled) { border-color: var(--sand); background: #2d3e30; }
+    .trust-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .clear-base-btn {
+      background: transparent;
+      color: var(--sage-muted);
+      border: 1px solid var(--sage-line);
+      border-radius: 4px;
+      padding: 0 10px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      cursor: pointer;
+      display: none;
+    }
+    .clear-base-btn.visible { display: inline-block; }
+    .clear-base-btn:hover { color: var(--sand); border-color: var(--sand); }
+
     .params-toggle {
       background: transparent;
       border: 1px solid var(--sage-line);
@@ -423,7 +459,7 @@
     .ledger-head,
     .ledger-row {
       display: grid;
-      grid-template-columns: 40px 1.2fr 1.15fr 92px 1fr 1.25fr;
+      grid-template-columns: 36px 1.15fr 1.1fr 84px 104px 0.9fr 1.1fr;
       align-items: center;
       gap: 10px;
       padding: 11px 10px;
@@ -454,6 +490,10 @@
     .ledger-row.selected {
       background: var(--sand-sheet);
       border-left-color: var(--crimson);
+    }
+    .ledger-row.row-missing {
+      opacity: 0.72;
+      border-bottom-style: dashed;
     }
 
     .idx-cell {
@@ -492,6 +532,24 @@
     }
     .arp-clean { background: rgba(78, 104, 81, 0.16); color: var(--sage-deep); border: 1px solid rgba(78, 104, 81, 0.35); }
     .arp-warn { background: var(--crimson); color: var(--on-crimson); }
+
+    .trust-pill {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 3px;
+      letter-spacing: 0.04em;
+      display: inline-block;
+      width: fit-content;
+    }
+    .trust-trusted { background: rgba(78, 104, 81, 0.16); color: var(--sage-deep); border: 1px solid rgba(78, 104, 81, 0.35); }
+    .trust-new { background: rgba(184, 58, 45, 0.14); color: var(--crimson); border: 1px solid rgba(184, 58, 45, 0.45); }
+    .trust-changed { background: var(--crimson); color: var(--on-crimson); }
+    .trust-missing { background: rgba(77, 87, 78, 0.14); color: var(--ink-muted); border: 1px dashed var(--sand-line); }
+    .trust-none { color: var(--ink-muted); font-family: var(--mono); font-size: 0.74rem; }
+    .status-missing { color: var(--ink-muted); }
+    .dot-missing { background: var(--sand-line); }
 
     .vendor-cell {
       font-family: var(--mono);
@@ -678,6 +736,11 @@
           <button id="scanBtn" class="scan-btn" type="submit">SCAN</button>
         </div>
 
+        <div class="baseline-deck-row">
+          <button id="trustLanBtn" class="trust-btn" type="button" disabled title="Save current LAN devices as baseline.json">TRUST CURRENT LAN</button>
+          <button id="clearBaselineBtn" class="clear-base-btn" type="button" title="Clear saved baseline.json">CLEAR</button>
+        </div>
+
         <button id="paramsToggleBtn" class="params-toggle" type="button">
           <span>⚙ Parameters &amp; Export</span>
           <span id="paramsArrow">▾</span>
@@ -729,6 +792,8 @@
             <button class="mode-tab active" data-filter="all" type="button">ALL</button>
             <button class="mode-tab" data-filter="active" type="button">ACTIVE</button>
             <button class="mode-tab" data-filter="arp-cached" type="button">CACHED</button>
+            <button class="mode-tab" data-filter="alerts" type="button">ALERTS</button>
+            <button class="mode-tab" data-filter="missing" type="button">MISSING</button>
           </div>
         </div>
 
@@ -745,6 +810,7 @@
           <span data-sort="ip">IP ADDRESS ↕</span>
           <span data-sort="mac">MAC ADDRESS ↕</span>
           <span data-sort="status">STATUS ↕</span>
+          <span data-sort="baseline_status">BASELINE ↕</span>
           <span data-sort="vendor">VENDOR ↕</span>
           <span data-sort="hostname">HOSTNAME ↕</span>
         </div>
@@ -781,6 +847,10 @@
       currentTarget: "192.168.1.0/24",
       devices: [],
       arpIntegrity: null,
+      baselineReport: null,
+      baselineExists: false,
+      baselineCount: 0,
+      lastElapsed: null,
       filterStatus: "all",
       searchQuery: "",
       sortKey: "ip",
@@ -799,6 +869,8 @@
       targetInput: document.getElementById("targetInput"),
       resetCidrBtn: document.getElementById("resetCidrBtn"),
       scanBtn: document.getElementById("scanBtn"),
+      trustLanBtn: document.getElementById("trustLanBtn"),
+      clearBaselineBtn: document.getElementById("clearBaselineBtn"),
       paramsToggleBtn: document.getElementById("paramsToggleBtn"),
       paramsArrow: document.getElementById("paramsArrow"),
       paramsTray: document.getElementById("paramsTray"),
@@ -850,28 +922,48 @@
       return null;
     }
 
+    function getAllDisplayDevices() {
+      const missing = (state.baselineReport && state.baselineReport.missing_devices) || [];
+      return [...state.devices, ...missing];
+    }
+
     function getFilteredDevices() {
       const q = state.searchQuery.trim().toLowerCase();
-      return state.devices
+      const missing = (state.baselineReport && state.baselineReport.missing_devices) || [];
+      let pool = state.devices;
+      if (state.filterStatus === "missing") {
+        pool = missing;
+      } else if (state.filterStatus === "alerts") {
+        pool = state.devices.filter((d) => d.baseline_status === "NEW" || d.baseline_status === "MAC_CHANGED");
+      } else if (state.filterStatus === "all") {
+        pool = [...state.devices, ...missing];
+      } else {
+        pool = state.devices.filter((d) => d.status === state.filterStatus);
+      }
+
+      return pool
         .filter((d) => {
-          if (state.filterStatus !== "all" && d.status !== state.filterStatus) return false;
           if (!q) return true;
           return (
             d.ip.toLowerCase().includes(q) ||
             d.mac.toLowerCase().includes(q) ||
             (d.vendor || "").toLowerCase().includes(q) ||
+            (d.baseline_status || "").toLowerCase().includes(q) ||
             d.hostname.toLowerCase().includes(q)
           );
         })
         .sort((a, b) => {
           const cmp = state.sortKey === "ip"
             ? ipToNum(a.ip) - ipToNum(b.ip)
-            : String(a[state.sortKey]).localeCompare(String(b[state.sortKey]));
+            : String(a[state.sortKey] || "").localeCompare(String(b[state.sortKey] || ""));
           return state.sortAsc ? cmp : -cmp;
         });
     }
 
     function renderTelemetrySummary(durationSec) {
+      if (durationSec !== undefined) {
+        state.lastElapsed = durationSec;
+      }
       const total = state.devices.length;
       const active = state.devices.filter((d) => d.status === "active").length;
       const cached = total - active;
@@ -882,12 +974,31 @@
         const arpLabel = isWarn ? "ARP: SPOOF WARNING" : "ARP: CLEAN";
         arpHtml = `<span class="${arpClass}" title="${escapeHtml(state.arpIntegrity.summary)}">${arpLabel}</span>`;
       }
+      let baselineHtml = "";
+      if (state.baselineReport) {
+        const c = state.baselineReport.counts || {};
+        if (state.baselineReport.status === "clean") {
+          baselineHtml = `<span class="arp-pill arp-clean" title="${escapeHtml(state.baselineReport.summary)}">BASELINE: ALL TRUSTED</span>`;
+        } else if (state.baselineReport.status === "error") {
+          baselineHtml = `<span class="arp-pill arp-warn" title="${escapeHtml(state.baselineReport.summary)}">BASELINE: ERROR</span>`;
+        } else {
+          const parts = [];
+          if (c.NEW) parts.push(`${c.NEW} NEW`);
+          if (c.MAC_CHANGED) parts.push(`${c.MAC_CHANGED} MAC_CHANGED`);
+          if (c.MISSING) parts.push(`${c.MISSING} MISSING`);
+          const pillClass = (c.NEW || c.MAC_CHANGED) ? "arp-pill arp-warn" : "arp-pill trust-missing";
+          baselineHtml = `<span class="${pillClass}" title="${escapeHtml(state.baselineReport.summary)}">BASELINE: ${parts.join(" · ") || "DIFF"}</span>`;
+        }
+      } else if (state.baselineExists) {
+        baselineHtml = `<span class="arp-pill arp-clean">BASELINE: ${state.baselineCount} TRUSTED</span>`;
+      }
       el.telemetryReadout.innerHTML = `
         <span class="metric-item"><strong>${total}</strong>HOSTS</span>
         <span class="metric-item metric-active"><strong>${active}</strong>ACTIVE</span>
         <span class="metric-item metric-cached"><strong>${cached}</strong>CACHED</span>
-        <span class="metric-item">${durationSec != null ? durationSec.toFixed(2) + "s" : "—"}</span>
+        <span class="metric-item">${state.lastElapsed != null ? state.lastElapsed.toFixed(2) + "s" : "—"}</span>
         ${arpHtml}
+        ${baselineHtml}
       `;
       el.progressFill.style.width = "0%";
     }
@@ -927,12 +1038,13 @@
         const y = cy + Math.sin(angle) * radius;
         const isSel = state.selectedIp === d.ip || state.hoveredIp === d.ip;
         const isActive = d.status === "active";
+        const isBaselineAlert = d.baseline_status === "NEW" || d.baseline_status === "MAC_CHANGED";
 
-        const lineColor = isSel ? "#B83A2D" : (isActive ? "#DCC9A9" : "#C48A5A");
+        const lineColor = (isSel || isBaselineAlert) ? "#B83A2D" : (isActive ? "#DCC9A9" : "#C48A5A");
         const dash = isActive ? "" : 'stroke-dasharray="4 3"';
-        const dotFill = isSel ? "#B83A2D" : (isActive ? "#DCC9A9" : "#374B3A");
-        const dotStroke = isSel ? "#F7EFE1" : (isActive ? "#DCC9A9" : "#DCC9A9");
-        const r = isSel ? 7 : 5;
+        const dotFill = isSel ? "#B83A2D" : (isBaselineAlert ? "#B83A2D" : (isActive ? "#DCC9A9" : "#374B3A"));
+        const dotStroke = (isSel || isBaselineAlert) ? "#F7EFE1" : "#DCC9A9";
+        const r = isSel ? 7 : (isBaselineAlert ? 6 : 5);
 
         svg += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${lineColor}" stroke-width="${isSel ? 1.8 : 1}" ${dash} opacity="${isSel ? 1 : 0.72}"/>`;
         svg += `
@@ -971,11 +1083,25 @@
       });
     }
 
+    function renderBaselineBadge(dev) {
+      const st = dev.baseline_status;
+      if (!st) return '<span class="trust-none">—</span>';
+      if (st === "TRUSTED") return '<span class="trust-pill trust-trusted">TRUSTED</span>';
+      if (st === "NEW") return '<span class="trust-pill trust-new">NEW</span>';
+      if (st === "MAC_CHANGED") {
+        const tip = dev.expected_mac ? `Expected ${dev.expected_mac}` : "MAC mismatch";
+        return `<span class="trust-pill trust-changed" title="${escapeHtml(tip)}">MAC_CHANGED</span>`;
+      }
+      if (st === "MISSING") return '<span class="trust-pill trust-missing">MISSING</span>';
+      return `<span class="trust-none">${escapeHtml(st)}</span>`;
+    }
+
     function renderLedger() {
       const rows = getFilteredDevices();
       if (!rows.length) {
+        const hasAny = state.devices.length || ((state.baselineReport && state.baselineReport.missing_devices && state.baselineReport.missing_devices.length) || 0);
         el.ledgerBody.innerHTML = `<div class="empty-state">${
-          state.devices.length
+          hasAny
             ? "No hosts match the current search or filter."
             : "Awaiting subnet sweep — press SCAN on the console."
         }</div>`;
@@ -989,7 +1115,12 @@
           ? '<span class="role-tag tag-gw">GW</span>'
           : (role === "YOU" ? '<span class="role-tag tag-you">YOU</span>' : "");
         const selectedClass = state.selectedIp === d.ip ? "selected" : "";
+        const missingClass = d.baseline_status === "MISSING" ? "row-missing" : "";
         const isActive = d.status === "active";
+        const isMissing = d.status === "missing";
+        const statusClass = isMissing ? "status-missing" : (isActive ? "status-active" : "status-cached");
+        const dotClass = isMissing ? "dot-missing" : (isActive ? "dot-active" : "dot-cached");
+        const statusText = isMissing ? "OFFLINE" : (isActive ? "ACTIVE" : "CACHED");
         const hostClass = d.hostname === "Unknown" ? "host-cell host-unknown" : "host-cell";
         const vendor = d.vendor || "Unknown";
         const vendorHtml = d.randomized_mac
@@ -997,7 +1128,7 @@
           : escapeHtml(vendor);
 
         return `
-          <div class="ledger-row ${selectedClass}" data-ip="${escapeHtml(d.ip)}">
+          <div class="ledger-row ${selectedClass} ${missingClass}" data-ip="${escapeHtml(d.ip)}">
             <span class="idx-cell">${num}</span>
             <span class="ip-cell">
               ${escapeHtml(d.ip)} ${roleHtml}
@@ -1007,10 +1138,11 @@
               ${escapeHtml(d.mac)}
               <button class="copy-micro" type="button" data-copy="${escapeHtml(d.mac)}">COPY</button>
             </span>
-            <span class="status-label ${isActive ? "status-active" : "status-cached"}">
-              <span class="dot ${isActive ? "dot-active" : "dot-cached"}"></span>
-              ${isActive ? "ACTIVE" : "CACHED"}
+            <span class="status-label ${statusClass}">
+              <span class="dot ${dotClass}"></span>
+              ${statusText}
             </span>
+            <span>${renderBaselineBadge(d)}</span>
             <span class="vendor-cell" title="${escapeHtml(vendor)}">${vendorHtml}</span>
             <span class="${hostClass}" title="${escapeHtml(d.hostname)}">${escapeHtml(d.hostname)}</span>
           </div>
@@ -1042,7 +1174,7 @@
     }
 
     function selectHost(ip) {
-      const dev = state.devices.find((d) => d.ip === ip);
+      const dev = getAllDisplayDevices().find((d) => d.ip === ip);
       if (!dev) return;
       state.selectedIp = ip;
       renderLedger();
@@ -1050,13 +1182,19 @@
 
       const role = roleFor(dev.ip);
       const roleDesc = role === "GW" ? "Gateway Router" : (role === "YOU" ? "This Machine" : "LAN Host");
-      const statusDesc = dev.status === "active"
-        ? "active (replied to ICMP/TCP probe)"
-        : "arp-cached (present in OS ARP cache)";
+      const statusDesc = dev.status === "missing"
+        ? "missing (trusted host offline)"
+        : (dev.status === "active"
+          ? "active (replied to ICMP/TCP probe)"
+          : "arp-cached (present in OS ARP cache)");
 
       const macType = dev.randomized_mac
         ? "Locally Administered (Randomized)"
         : "IEEE Global (OUI)";
+      const baselineDesc = dev.baseline_status || "No baseline loaded";
+      const expectedMacHtml = dev.expected_mac
+        ? `<span class="kv-key">EXPECTED MAC</span><span class="kv-val">${escapeHtml(dev.expected_mac)}</span>`
+        : "";
 
       el.inspTitle.textContent = `Host Inspector — ${dev.ip}`;
       el.inspKv.innerHTML = `
@@ -1065,6 +1203,8 @@
         <span class="kv-key">VENDOR</span><span class="kv-val">${escapeHtml(dev.vendor || "Unknown")}</span>
         <span class="kv-key">MAC TYPE</span><span class="kv-val">${escapeHtml(macType)}</span>
         <span class="kv-key">STATUS</span><span class="kv-val">${escapeHtml(statusDesc)}</span>
+        <span class="kv-key">BASELINE</span><span class="kv-val">${escapeHtml(baselineDesc)}</span>
+        ${expectedMacHtml}
         <span class="kv-key">HOSTNAME</span><span class="kv-val">${escapeHtml(dev.hostname)}</span>
         <span class="kv-key">ROLE</span><span class="kv-val">${escapeHtml(roleDesc)}</span>
         <span class="kv-key">SUBNET</span><span class="kv-val">${escapeHtml(state.currentTarget)}</span>
@@ -1101,6 +1241,30 @@
       URL.revokeObjectURL(url);
     }
 
+    function refreshAlertsBanner() {
+      const msgs = [];
+      if (state.arpIntegrity && state.arpIntegrity.status === "warning") {
+        const dups = state.arpIntegrity.duplicate_macs
+          .map((d) => `${d.mac} (${d.ips.join(", ")})`)
+          .join("; ");
+        msgs.push(`${state.arpIntegrity.summary}: ${dups}`);
+      }
+      if (state.baselineReport && (state.baselineReport.status === "alert")) {
+        const c = state.baselineReport.counts || {};
+        msgs.push(`ROGUE / SPOOF ALERT — ${c.NEW || 0} NEW, ${c.MAC_CHANGED || 0} MAC_CHANGED against trusted baseline`);
+      }
+      if (msgs.length) {
+        showError(msgs.join(" | "));
+      } else {
+        clearError();
+      }
+    }
+
+    function updateBaselineControls() {
+      el.trustLanBtn.disabled = state.scanning || state.devices.length === 0;
+      el.clearBaselineBtn.classList.toggle("visible", state.baselineExists);
+    }
+
     async function pollJob(jobId) {
       while (state.scanning) {
         const res = await fetch(`/api/scan/${jobId}`);
@@ -1114,18 +1278,19 @@
         if (job.phase === "done") {
           state.devices = job.devices || [];
           state.arpIntegrity = job.arp_integrity || null;
+          state.baselineReport = job.baseline_report || null;
+          if (state.baselineReport) {
+            state.baselineExists = true;
+            state.baselineCount = state.baselineReport.baseline_count || 0;
+          }
           state.currentTarget = job.target || state.currentTarget;
           state.gatewayIp = job.gateway_ip || state.gatewayIp;
           state.localIp = job.local_ip || state.localIp;
-          if (state.arpIntegrity && state.arpIntegrity.status === "warning") {
-            const dups = state.arpIntegrity.duplicate_macs
-              .map((d) => `${d.mac} (${d.ips.join(", ")})`)
-              .join("; ");
-            showError(`${state.arpIntegrity.summary}: ${dups}`);
-          }
+          refreshAlertsBanner();
           el.scopeReadout.textContent = state.currentTarget;
           el.exportJsonBtn.disabled = state.devices.length === 0;
           el.exportCsvBtn.disabled = state.devices.length === 0;
+          updateBaselineControls();
           renderTelemetrySummary(job.elapsed_seconds);
           renderLedger();
           renderRadar();
@@ -1177,6 +1342,70 @@
         el.scanBtn.textContent = "SCAN";
         el.stateTag.textContent = "READY";
         el.stateTag.classList.remove("sweeping");
+        updateBaselineControls();
+      }
+    });
+
+    el.trustLanBtn.addEventListener("click", async () => {
+      if (!state.devices.length) return;
+      clearError();
+      el.trustLanBtn.disabled = true;
+      const prevLabel = el.trustLanBtn.textContent;
+      el.trustLanBtn.textContent = "SAVING...";
+      try {
+        const res = await fetch("/api/baseline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            network: state.currentTarget,
+            devices: state.devices,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to save baseline.");
+        }
+        state.devices = data.devices || state.devices;
+        state.baselineReport = data.baseline_report || null;
+        state.baselineExists = true;
+        state.baselineCount = data.count || state.devices.length;
+        refreshAlertsBanner();
+        updateBaselineControls();
+        renderTelemetrySummary();
+        renderLedger();
+        renderRadar();
+        if (state.selectedIp) selectHost(state.selectedIp);
+        el.trustLanBtn.textContent = "LAN TRUSTED ✓";
+        setTimeout(() => { el.trustLanBtn.textContent = prevLabel; }, 1400);
+      } catch (err) {
+        showError(err.message);
+        el.trustLanBtn.textContent = prevLabel;
+      } finally {
+        updateBaselineControls();
+      }
+    });
+
+    el.clearBaselineBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/baseline", { method: "DELETE" });
+        if (!res.ok) throw new Error("Failed to clear baseline.");
+        state.baselineExists = false;
+        state.baselineCount = 0;
+        state.baselineReport = null;
+        state.devices = state.devices.map((d) => {
+          const copy = { ...d };
+          delete copy.baseline_status;
+          delete copy.expected_mac;
+          return copy;
+        });
+        refreshAlertsBanner();
+        updateBaselineControls();
+        renderTelemetrySummary();
+        renderLedger();
+        renderRadar();
+        if (state.selectedIp) selectHost(state.selectedIp);
+      } catch (err) {
+        showError(err.message);
       }
     });
 
@@ -1221,16 +1450,21 @@
     });
 
     el.exportJsonBtn.addEventListener("click", () => {
-      downloadFile("network_scan.json", JSON.stringify(state.devices, null, 2), "application/json");
+      downloadFile("network_scan.json", JSON.stringify(getAllDisplayDevices(), null, 2), "application/json");
     });
 
     el.exportCsvBtn.addEventListener("click", () => {
-      const header = "ip,mac,status,vendor,randomized_mac,hostname";
-      const lines = state.devices.map((d) =>
-        [d.ip, d.mac, d.status, d.vendor || "Unknown", Boolean(d.randomized_mac), d.hostname]
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-          .join(",")
-      );
+      const allDevices = getAllDisplayDevices();
+      const hasBaseline = allDevices.some((d) => Boolean(d.baseline_status));
+      const header = hasBaseline
+        ? "ip,mac,status,baseline_status,expected_mac,vendor,randomized_mac,hostname"
+        : "ip,mac,status,vendor,randomized_mac,hostname";
+      const lines = allDevices.map((d) => {
+        const cols = hasBaseline
+          ? [d.ip, d.mac, d.status, d.baseline_status || "", d.expected_mac || "", d.vendor || "Unknown", Boolean(d.randomized_mac), d.hostname]
+          : [d.ip, d.mac, d.status, d.vendor || "Unknown", Boolean(d.randomized_mac), d.hostname];
+        return cols.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+      });
       downloadFile("network_scan.csv", [header, ...lines].join("\n"), "text/csv");
     });
 
@@ -1239,11 +1473,11 @@
       if (state.selectedIp) copyText(state.selectedIp, el.inspCopyIp);
     });
     el.inspCopyMac.addEventListener("click", () => {
-      const dev = state.devices.find((d) => d.ip === state.selectedIp);
+      const dev = getAllDisplayDevices().find((d) => d.ip === state.selectedIp);
       if (dev) copyText(dev.mac, el.inspCopyMac);
     });
     el.inspCopyJson.addEventListener("click", () => {
-      const dev = state.devices.find((d) => d.ip === state.selectedIp);
+      const dev = getAllDisplayDevices().find((d) => d.ip === state.selectedIp);
       if (dev) copyText(JSON.stringify(dev, null, 2), el.inspCopyJson);
     });
 
@@ -1271,9 +1505,13 @@
         state.defaultNetwork = data.default_network || "192.168.1.0/24";
         state.localIp = data.local_ip || null;
         state.gatewayIp = data.gateway_ip || null;
+        state.baselineExists = Boolean(data.baseline_exists);
+        state.baselineCount = Number(data.baseline_count || 0);
         state.currentTarget = state.defaultNetwork;
         el.targetInput.value = state.defaultNetwork;
         el.scopeReadout.textContent = state.defaultNetwork;
+        updateBaselineControls();
+        renderTelemetrySummary(null);
       } catch (_) {
         el.targetInput.value = state.defaultNetwork;
         el.scopeReadout.textContent = state.defaultNetwork;

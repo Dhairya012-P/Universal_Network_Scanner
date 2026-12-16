@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local trusted LAN baseline (contains real LAN MACs/IPs)
+baseline.json

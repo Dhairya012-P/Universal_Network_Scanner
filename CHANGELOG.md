@@ -2,6 +2,13 @@
 
 All drafts of **Universal Network Scanner** are tracked here and tagged in Git.
 
+## [v0.3-draft3] — Draft 3: Trusted Baseline & Rogue-Device Alerts
+- Added **Trusted Baseline Persistence** (`save_baseline()`, `load_baseline()`) and CLI flags `--save-baseline [FILE]` / `--baseline [FILE]` (defaulting to `baseline.json`).
+- Added **Baseline Diff Engine** (`compare_baseline()`) classifying devices as `TRUSTED`, `NEW` (unknown device), `MAC_CHANGED` (spoof alert with `expected_mac`), and `MISSING` (offline trusted host) across table, JSON, and CSV outputs.
+- Added **Web API Baseline Endpoints** (`GET/POST/DELETE /api/baseline`) and automatic `baseline_report` diffing on `/api/scan` and `/api/scan?sync=1`.
+- Added **`TRUST CURRENT LAN`** / **`CLEAR`** controls, `ALERTS` & `MISSING` filter tabs, radar alert highlights, and inline baseline diff badges in both the **Web Dashboard** and **Tkinter Desktop GUI**.
+- Expanded automated unit tests (`tests/test_wifi_scanner.py` + `tests/test_ui.py`) covering baseline save/load/diff, CLI flags, Web API endpoints, and GUI helpers.
+
 ## [v0.2-draft2] — Draft 2: Layer-2 Security & MAC Intelligence
 - Added **ARP Spoofing / Duplicate-MAC Integrity Check** (`analyze_arp_integrity()`) flagging shared MACs across distinct IPs in CLI, Web UI (`ARP: CLEAN` / `ARP: SPOOF WARNING`), and Desktop GUI.
 - Added **Randomized / Locally-Administered MAC Detection** (`is_randomized_mac()`) checking IEEE 802 bit `0x02` and tagging private Wi-Fi MACs (`RANDOMIZED`).
@@ -17,6 +24,5 @@ All drafts of **Universal Network Scanner** are tracked here and tagged in Git.
 - 19 unit tests (`tests/test_wifi_scanner.py` + `tests/test_ui.py`).
 
 ## Upcoming Drafts
-- `v0.3-draft3` (**Draft 3**): Trusted Baseline (`baseline.json`) & Rogue/Missing Device Diff Alerts
 - `v0.4-draft4` (**Draft 4**): On-Demand Host Port Scan, RTT Latency & Service Exposure Rating
 - `v1.0-draft5` (**Draft 5**): mDNS/SSDP Discovery & Standalone HTML/Markdown Audit Report Export

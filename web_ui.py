@@ -23,6 +23,40 @@ import webbrowser
 import wifi_scanner
 
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+DEFAULT_BASELINE_PATH = Path(__file__).resolve().parent / wifi_scanner.DEFAULT_BASELINE_FILE
+
+
+def _apply_baseline(devices, baseline_path):
+    """Compare devices against baseline_path if it exists; return (devices, report_or_none)."""
+    path = Path(baseline_path)
+    if not path.exists():
+        cleaned = []
+        for d in devices:
+            entry = dict(d)
+            entry.pop("baseline_status", None)
+            entry.pop("expected_mac", None)
+            cleaned.append(entry)
+        return cleaned, None
+    try:
+        baseline = wifi_scanner.load_baseline(path)
+    except ValueError as exc:
+        return devices, {
+            "status": "error",
+            "baseline_count": 0,
+            "counts": {"TRUSTED": 0, "NEW": 0, "MAC_CHANGED": 0, "MISSING": 0},
+            "missing_devices": [],
+            "summary": f"BASELINE ERROR: {exc}",
+        }
+    report = wifi_scanner.compare_baseline(devices, baseline)
+    return report["devices"], {
+        "status": report["status"],
+        "baseline_count": report["baseline_count"],
+        "network": report["network"],
+        "updated_at": report["updated_at"],
+        "counts": report["counts"],
+        "missing_devices": report["missing_devices"],
+        "summary": report["summary"],
+    }
 
 
 def _send_json(handler, status, payload):
@@ -74,10 +108,12 @@ def _validate_scan_payload(payload):
 class ScanJobStore:
     """Thread-safe in-memory store for scan jobs."""
 
-    def __init__(self):
+    def __init__(self, baseline_path=None):
         self.lock = threading.Lock()
         self.jobs = {}
         self.active_job_id = None
+        self.last_completed_job_id = None
+        self.baseline_path = Path(baseline_path) if baseline_path else DEFAULT_BASELINE_PATH
 
     def try_start(self, params):
         """Register a new scan job or return None if one is already running."""
@@ -100,6 +136,7 @@ class ScanJobStore:
                 "elapsed_seconds": 0.0,
                 "devices": [],
                 "arp_integrity": None,
+                "baseline_report": None,
                 "error": None,
             }
             self.active_job_id = job_id
@@ -116,18 +153,45 @@ class ScanJobStore:
             job["elapsed_seconds"] = round(time.perf_counter() - job["started_at"], 2)
 
     def finish(self, job_id, devices):
+        annotated_devices, baseline_report = _apply_baseline(devices, self.baseline_path)
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
                 return
             job["phase"] = "done"
-            job["devices"] = devices
-            job["arp_integrity"] = wifi_scanner.analyze_arp_integrity(devices)
-            job["completed"] = len(devices)
-            job["total"] = len(devices)
+            job["devices"] = annotated_devices
+            job["arp_integrity"] = wifi_scanner.analyze_arp_integrity(annotated_devices)
+            job["baseline_report"] = baseline_report
+            job["completed"] = len(annotated_devices)
+            job["total"] = len(annotated_devices)
             job["elapsed_seconds"] = round(time.perf_counter() - job["started_at"], 2)
+            self.last_completed_job_id = job_id
             if self.active_job_id == job_id:
                 self.active_job_id = None
+
+    def latest_scan(self):
+        with self.lock:
+            if not self.last_completed_job_id:
+                return None, None
+            job = self.jobs.get(self.last_completed_job_id)
+            if not job or job["phase"] != "done":
+                return None, None
+            return list(job["devices"]), job["target"]
+
+    def reapply_baseline(self):
+        with self.lock:
+            if not self.last_completed_job_id:
+                return
+            job = self.jobs.get(self.last_completed_job_id)
+            if not job or job["phase"] != "done":
+                return
+            devices_copy = list(job["devices"])
+        annotated_devices, baseline_report = _apply_baseline(devices_copy, self.baseline_path)
+        with self.lock:
+            job = self.jobs.get(self.last_completed_job_id)
+            if job and job["phase"] == "done":
+                job["devices"] = annotated_devices
+                job["baseline_report"] = baseline_report
 
     def fail(self, job_id, error_msg):
         with self.lock:
@@ -177,6 +241,13 @@ def make_handler(job_store):
 
             if path == "/api/defaults":
                 default_net = wifi_scanner.get_default_network()
+                baseline_exists = job_store.baseline_path.exists()
+                baseline_count = 0
+                if baseline_exists:
+                    try:
+                        baseline_count = len(wifi_scanner.load_baseline(job_store.baseline_path)["devices"])
+                    except ValueError:
+                        baseline_count = 0
                 _send_json(
                     self,
                     HTTPStatus.OK,
@@ -185,6 +256,42 @@ def make_handler(job_store):
                         "local_ip": wifi_scanner.get_local_ip(),
                         "gateway_ip": wifi_scanner.infer_gateway_ip(default_net),
                         "max_hosts_default": wifi_scanner.MAX_HOSTS_DEFAULT,
+                        "baseline_exists": baseline_exists,
+                        "baseline_count": baseline_count,
+                    },
+                )
+                return
+
+            if path == "/api/baseline":
+                if not job_store.baseline_path.exists():
+                    _send_json(
+                        self,
+                        HTTPStatus.OK,
+                        {
+                            "exists": False,
+                            "path": job_store.baseline_path.name,
+                            "network": None,
+                            "updated_at": None,
+                            "count": 0,
+                            "devices": [],
+                        },
+                    )
+                    return
+                try:
+                    data = wifi_scanner.load_baseline(job_store.baseline_path)
+                except ValueError as exc:
+                    _send_json(self, HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                    return
+                _send_json(
+                    self,
+                    HTTPStatus.OK,
+                    {
+                        "exists": True,
+                        "path": job_store.baseline_path.name,
+                        "network": data["network"],
+                        "updated_at": data["updated_at"],
+                        "count": len(data["devices"]),
+                        "devices": data["devices"],
                     },
                 )
                 return
@@ -204,23 +311,95 @@ def make_handler(job_store):
 
             _send_json(self, HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
+        def _read_json_body(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError as exc:
+                raise ValueError("Invalid Content-Length") from exc
+            raw_body = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                payload = json.loads(raw_body.decode("utf-8"))
+            except json.JSONDecodeError as exc:
+                raise ValueError("Malformed JSON body") from exc
+            if not isinstance(payload, dict):
+                raise ValueError("JSON body must be an object")
+            return payload
+
+        def do_DELETE(self):
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path != "/api/baseline":
+                _send_json(self, HTTPStatus.NOT_FOUND, {"error": "Not found"})
+                return
+            if job_store.baseline_path.exists():
+                job_store.baseline_path.unlink()
+            job_store.reapply_baseline()
+            _send_json(self, HTTPStatus.OK, {"cleared": True})
+
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/baseline":
+                try:
+                    payload = self._read_json_body()
+                except ValueError as exc:
+                    _send_json(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+
+                devices = payload.get("devices")
+                network = payload.get("network")
+                if devices is None:
+                    latest_devices, latest_target = job_store.latest_scan()
+                    if latest_devices is None:
+                        _send_json(
+                            self,
+                            HTTPStatus.BAD_REQUEST,
+                            {"error": "No devices provided and no completed scan available."},
+                        )
+                        return
+                    devices = latest_devices
+                    network = network or latest_target
+
+                if not isinstance(devices, list) or not devices:
+                    _send_json(
+                        self,
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "devices must be a non-empty list."},
+                    )
+                    return
+
+                saved = wifi_scanner.save_baseline(job_store.baseline_path, devices, network=network)
+                if not saved["devices"]:
+                    if job_store.baseline_path.exists():
+                        job_store.baseline_path.unlink()
+                    _send_json(
+                        self,
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "No valid device records (IP + MAC) to trust."},
+                    )
+                    return
+
+                job_store.reapply_baseline()
+                annotated_devices, baseline_report = _apply_baseline(devices, job_store.baseline_path)
+                _send_json(
+                    self,
+                    HTTPStatus.OK,
+                    {
+                        "saved": True,
+                        "path": job_store.baseline_path.name,
+                        "count": len(saved["devices"]),
+                        "updated_at": saved["updated_at"],
+                        "baseline": saved,
+                        "devices": annotated_devices,
+                        "baseline_report": baseline_report,
+                    },
+                )
+                return
+
             if parsed.path != "/api/scan":
                 _send_json(self, HTTPStatus.NOT_FOUND, {"error": "Not found"})
                 return
 
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                _send_json(self, HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
-                return
-
-            raw_body = self.rfile.read(length) if length > 0 else b"{}"
-            try:
-                payload = json.loads(raw_body.decode("utf-8"))
-                if not isinstance(payload, dict):
-                    raise ValueError("JSON body must be an object")
+                payload = self._read_json_body()
                 params = _validate_scan_payload(payload)
             except ValueError as exc:
                 _send_json(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -244,6 +423,7 @@ def make_handler(job_store):
                     _send_json(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
 
+                annotated_devices, baseline_report = _apply_baseline(devices, job_store.baseline_path)
                 _send_json(
                     self,
                     HTTPStatus.OK,
@@ -252,9 +432,10 @@ def make_handler(job_store):
                         "gateway_ip": wifi_scanner.infer_gateway_ip(params["target"]),
                         "local_ip": wifi_scanner.get_local_ip(),
                         "duration_seconds": round(time.perf_counter() - started, 3),
-                        "count": len(devices),
-                        "arp_integrity": wifi_scanner.analyze_arp_integrity(devices),
-                        "devices": devices,
+                        "count": len(annotated_devices),
+                        "arp_integrity": wifi_scanner.analyze_arp_integrity(annotated_devices),
+                        "baseline_report": baseline_report,
+                        "devices": annotated_devices,
                     },
                 )
                 return
@@ -293,9 +474,9 @@ def make_handler(job_store):
     return ScannerRequestHandler
 
 
-def create_server(host="127.0.0.1", port=8765):
+def create_server(host="127.0.0.1", port=8765, baseline_path=None):
     """Create a ThreadingHTTPServer bound to host:port."""
-    store = ScanJobStore()
+    store = ScanJobStore(baseline_path=baseline_path)
     return ThreadingHTTPServer((host, port), make_handler(store))
 
 

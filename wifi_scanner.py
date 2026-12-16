@@ -12,11 +12,13 @@ Usage:
 import argparse
 import concurrent.futures
 import csv
+from datetime import datetime, timezone
 import errno
 import io
 import ipaddress
 import json
 import os
+from pathlib import Path
 import platform
 import re
 import socket
@@ -30,6 +32,7 @@ IS_MAC = platform.system().lower() == "darwin"
 MAX_HOSTS_DEFAULT = 4096
 IGNORED_MACS = {"00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"}
 DEFAULT_TCP_PORTS = (80, 443, 445, 22)
+DEFAULT_BASELINE_FILE = "baseline.json"
 
 # Compact IEEE globally-administered OUI vendor table (pure stdlib, offline)
 OUI_VENDORS = {
@@ -154,6 +157,185 @@ def analyze_arp_integrity(devices):
     return {
         "status": status,
         "duplicate_macs": duplicates,
+        "summary": summary,
+    }
+
+
+def _normalize_baseline_device(entry):
+    """Validate and normalize a device record for trusted baseline storage."""
+    if not isinstance(entry, dict):
+        return None
+    ip_str = str(entry.get("ip") or "").strip()
+    if not ip_str:
+        return None
+    try:
+        ipaddress.ip_address(ip_str)
+    except ValueError:
+        return None
+
+    mac = normalize_mac(str(entry.get("mac") or ""))
+    if not mac or mac in IGNORED_MACS:
+        return None
+
+    return {
+        "ip": ip_str,
+        "mac": mac,
+        "hostname": str(entry.get("hostname") or "Unknown"),
+        "vendor": str(entry.get("vendor") or lookup_mac_vendor(mac)),
+        "randomized_mac": bool(entry.get("randomized_mac", is_randomized_mac(mac))),
+    }
+
+
+def save_baseline(path, devices, network=None):
+    """Save discovered LAN devices as a trusted JSON baseline."""
+    normalized = []
+    seen_ips = set()
+    for entry in devices:
+        norm = _normalize_baseline_device(entry)
+        if not norm or norm["ip"] in seen_ips:
+            continue
+        seen_ips.add(norm["ip"])
+        normalized.append(norm)
+
+    normalized.sort(key=lambda d: ipaddress.ip_address(d["ip"]))
+    payload = {
+        "version": 1,
+        "network": network,
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "devices": normalized,
+    }
+    target = Path(path)
+    if target.parent and str(target.parent) not in ("", "."):
+        target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+def load_baseline(path):
+    """Load and validate a trusted baseline JSON file."""
+    target = Path(path)
+    try:
+        raw = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Could not read baseline file '{path}': {exc}") from exc
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in baseline file '{path}': {exc}") from exc
+
+    if isinstance(data, list):
+        raw_devices = data
+        version = 1
+        network = None
+        updated_at = None
+    elif isinstance(data, dict):
+        raw_devices = data.get("devices")
+        if not isinstance(raw_devices, list):
+            raise ValueError(f"Baseline file '{path}' must contain a 'devices' list.")
+        version = data.get("version", 1)
+        network = data.get("network")
+        updated_at = data.get("updated_at")
+    else:
+        raise ValueError(f"Baseline file '{path}' has unexpected top-level JSON type.")
+
+    normalized = []
+    seen_ips = set()
+    for entry in raw_devices:
+        norm = _normalize_baseline_device(entry)
+        if not norm or norm["ip"] in seen_ips:
+            continue
+        seen_ips.add(norm["ip"])
+        normalized.append(norm)
+
+    normalized.sort(key=lambda d: ipaddress.ip_address(d["ip"]))
+    return {
+        "version": version,
+        "network": network,
+        "updated_at": updated_at,
+        "devices": normalized,
+    }
+
+
+def compare_baseline(devices, baseline):
+    """Compare scanned devices against a trusted baseline and label TRUSTED/NEW/MAC_CHANGED/MISSING."""
+    if isinstance(baseline, dict):
+        base_devices = baseline.get("devices", [])
+        network = baseline.get("network")
+        updated_at = baseline.get("updated_at")
+    elif isinstance(baseline, list):
+        base_devices = baseline
+        network = None
+        updated_at = None
+    else:
+        raise ValueError("baseline must be a dict or list of device records.")
+
+    trusted_by_ip = {}
+    for entry in base_devices:
+        norm = _normalize_baseline_device(entry)
+        if norm:
+            trusted_by_ip[norm["ip"]] = norm
+
+    seen_ips = set()
+    annotated = []
+    counts = {"TRUSTED": 0, "NEW": 0, "MAC_CHANGED": 0, "MISSING": 0}
+
+    for dev in devices:
+        entry = dict(dev)
+        ip_str = str(entry.get("ip") or "").strip()
+        mac = normalize_mac(str(entry.get("mac") or "")) or str(entry.get("mac") or "")
+        if ip_str in trusted_by_ip:
+            seen_ips.add(ip_str)
+            expected_mac = trusted_by_ip[ip_str]["mac"]
+            if mac == expected_mac:
+                entry["baseline_status"] = "TRUSTED"
+                counts["TRUSTED"] += 1
+            else:
+                entry["baseline_status"] = "MAC_CHANGED"
+                entry["expected_mac"] = expected_mac
+                counts["MAC_CHANGED"] += 1
+        else:
+            entry["baseline_status"] = "NEW"
+            counts["NEW"] += 1
+        annotated.append(entry)
+
+    missing_devices = []
+    for ip_str in sorted(trusted_by_ip, key=ipaddress.ip_address):
+        if ip_str not in seen_ips:
+            base_dev = trusted_by_ip[ip_str]
+            missing_devices.append(
+                {
+                    "ip": base_dev["ip"],
+                    "mac": base_dev["mac"],
+                    "hostname": base_dev.get("hostname", "Unknown"),
+                    "status": "missing",
+                    "vendor": base_dev.get("vendor", lookup_mac_vendor(base_dev["mac"])),
+                    "randomized_mac": bool(base_dev.get("randomized_mac", is_randomized_mac(base_dev["mac"]))),
+                    "baseline_status": "MISSING",
+                }
+            )
+            counts["MISSING"] += 1
+
+    if counts["MAC_CHANGED"] > 0 or counts["NEW"] > 0:
+        status = "alert"
+    elif counts["MISSING"] > 0:
+        status = "degraded"
+    else:
+        status = "clean"
+
+    summary = (
+        f"BASELINE: {counts['TRUSTED']} TRUSTED | {counts['NEW']} NEW | "
+        f"{counts['MAC_CHANGED']} MAC_CHANGED | {counts['MISSING']} MISSING"
+    )
+
+    return {
+        "status": status,
+        "baseline_count": len(trusted_by_ip),
+        "network": network,
+        "updated_at": updated_at,
+        "counts": counts,
+        "devices": annotated,
+        "missing_devices": missing_devices,
         "summary": summary,
     }
 
@@ -520,32 +702,69 @@ def scan(
     return devices
 
 
-def format_table(devices):
-    """Format discovered devices as a human-readable table with ARP integrity check."""
-    lines = [
-        f"{'IP Address':<18}{'MAC Address':<20}{'Status':<13}{'Vendor':<23}{'Hostname'}",
-        "-" * 96,
-    ]
-    if not devices:
+def format_table(devices, baseline_report=None):
+    """Format discovered devices as a human-readable table with ARP integrity and optional baseline diff."""
+    has_baseline = baseline_report is not None
+    if has_baseline:
+        lines = [
+            f"{'IP Address':<18}{'MAC Address':<20}{'Status':<13}{'Trust':<14}{'Vendor':<23}{'Hostname'}",
+            "-" * 110,
+        ]
+        rows = list(devices) + list(baseline_report.get("missing_devices", []))
+    else:
+        lines = [
+            f"{'IP Address':<18}{'MAC Address':<20}{'Status':<13}{'Vendor':<23}{'Hostname'}",
+            "-" * 96,
+        ]
+        rows = list(devices)
+
+    if not rows:
         lines.append("[!] No active devices found on this network range.")
     else:
-        for d in devices:
+        for d in rows:
             vendor = d.get("vendor", lookup_mac_vendor(d["mac"]))
-            lines.append(
-                f"{d['ip']:<18}{d['mac']:<20}{d['status']:<13}{vendor:<23}{d['hostname']}"
-            )
+            if has_baseline:
+                trust = d.get("baseline_status", "—")
+                lines.append(
+                    f"{d['ip']:<18}{d['mac']:<20}{d['status']:<13}{trust:<14}{vendor:<23}{d['hostname']}"
+                )
+            else:
+                lines.append(
+                    f"{d['ip']:<18}{d['mac']:<20}{d['status']:<13}{vendor:<23}{d['hostname']}"
+                )
     integrity = analyze_arp_integrity(devices)
     lines.append("")
     lines.append(f"[*] {integrity['summary']}")
     for dup in integrity["duplicate_macs"]:
         lines.append(f"    ! {dup['mac']} -> {', '.join(dup['ips'])}")
+
+    if has_baseline:
+        lines.append(f"[*] {baseline_report['summary']}")
+        for d in baseline_report.get("devices", []):
+            if d.get("baseline_status") == "MAC_CHANGED":
+                lines.append(
+                    f"    ! {d['ip']} MAC_CHANGED: expected {d.get('expected_mac')}, got {d['mac']}"
+                )
     return "\n".join(lines)
 
 
 def format_csv(devices):
     """Format discovered devices as CSV."""
     buf = io.StringIO()
-    fieldnames = ["ip", "mac", "status", "vendor", "randomized_mac", "hostname"]
+    has_baseline = any("baseline_status" in d for d in devices)
+    if has_baseline:
+        fieldnames = [
+            "ip",
+            "mac",
+            "status",
+            "baseline_status",
+            "expected_mac",
+            "vendor",
+            "randomized_mac",
+            "hostname",
+        ]
+    else:
+        fieldnames = ["ip", "mac", "status", "vendor", "randomized_mac", "hostname"]
     writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(devices)
@@ -629,6 +848,22 @@ def build_parser():
         action="store_true",
         help="Do not auto-open browser when using --web.",
     )
+    parser.add_argument(
+        "--save-baseline",
+        nargs="?",
+        const=DEFAULT_BASELINE_FILE,
+        default=None,
+        metavar="FILE",
+        help=f"Save discovered devices as trusted baseline JSON (default: {DEFAULT_BASELINE_FILE}).",
+    )
+    parser.add_argument(
+        "--baseline",
+        nargs="?",
+        const=DEFAULT_BASELINE_FILE,
+        default=None,
+        metavar="FILE",
+        help=f"Compare scan against a trusted baseline JSON file (default: {DEFAULT_BASELINE_FILE}).",
+    )
     return parser
 
 
@@ -654,6 +889,14 @@ def main(argv=None):
     if args.timeout <= 0:
         parser.error("--timeout must be greater than 0.")
 
+    baseline_data = None
+    if args.baseline:
+        try:
+            baseline_data = load_baseline(args.baseline)
+        except ValueError as exc:
+            print(f"[!] Baseline error: {exc}", file=sys.stderr)
+            return 2
+
     target = args.target or get_default_network()
     quiet = args.as_json or args.as_csv
 
@@ -673,12 +916,33 @@ def main(argv=None):
         print("\n[!] Interrupted.", file=sys.stderr)
         return 1
 
+    baseline_report = None
+    output_devices = devices
+    if baseline_data is not None:
+        baseline_report = compare_baseline(devices, baseline_data)
+        output_devices = baseline_report["devices"] + baseline_report["missing_devices"]
+
+    if args.save_baseline:
+        try:
+            saved = save_baseline(args.save_baseline, devices, network=target)
+            if not quiet:
+                print(
+                    f"[+] Saved {len(saved['devices'])} trusted device(s) to {args.save_baseline}",
+                    file=sys.stderr,
+                )
+        except OSError as exc:
+            print(f"[!] Could not save baseline '{args.save_baseline}': {exc}", file=sys.stderr)
+            return 2
+
     if args.as_json:
-        rendered = json.dumps(devices, indent=2)
+        rendered = json.dumps(output_devices, indent=2)
     elif args.as_csv:
-        rendered = format_csv(devices)
+        rendered = format_csv(output_devices)
     else:
-        rendered = format_table(devices)
+        rendered = format_table(
+            baseline_report["devices"] if baseline_report is not None else devices,
+            baseline_report=baseline_report,
+        )
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:

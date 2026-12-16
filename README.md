@@ -15,7 +15,7 @@
 </p>
 
 > No `scapy`. No `flask`. No `npm`. No `sudo`.  
-> One pure-Python tool with a **Web Dashboard**, a **Tkinter Desktop GUI**, and a **CLI** that finds quiet devices, flags randomized MACs, and checks your LAN for duplicate-MAC spoofing.
+> One pure-Python tool with a **Web Dashboard**, a **Tkinter Desktop GUI**, and a **CLI** that finds quiet devices, flags randomized MACs, checks for duplicate-MAC spoofing, and alerts you when unknown or spoofed devices appear on your trusted Wi-Fi baseline.
 
 ---
 
@@ -84,6 +84,10 @@ python wifi_scanner.py 192.168.1.0/24
 # Save results as JSON or CSV
 python wifi_scanner.py --json -o devices.json
 python wifi_scanner.py --csv -o devices.csv
+
+# Save trusted baseline and compare later scans against it
+python wifi_scanner.py --save-baseline baseline.json
+python wifi_scanner.py --baseline baseline.json
 ```
 
 ---
@@ -101,6 +105,10 @@ python wifi_scanner.py --csv -o devices.csv
 | **`VENDOR`** | Brand name (e.g., `TP-Link`, `Apple`, `Intel`, `Raspberry Pi`) from our offline OUI list, or `Unknown` if unlisted. |
 | **`RANDOMIZED`** | Modern phones/laptops wear a temporary **privacy disguise ID** on Wi-Fi so strangers can't track them. The scanner spots this automatically instead of guessing wrong. |
 | **`ARP: CLEAN`** | Security check confirming no two IPs share the same MAC address (`ARP: SPOOF WARNING` flags possible **ARP spoofing / MITM**). |
+| **`TRUSTED`** | Device matches a known IP + MAC saved in your trusted `baseline.json`. |
+| **`NEW`** | Unknown device IP not present in your trusted baseline ("stranger on Wi-Fi" alert). |
+| **`MAC_CHANGED`** | A known baseline IP answered with a **different MAC address** (possible spoof/replacement alert). |
+| **`MISSING`** | A previously trusted device from `baseline.json` is currently offline. |
 | **`Hostname`** | The device's readable name, or `Unknown` if the device doesn't share one. |
 
 ---
@@ -118,6 +126,8 @@ python wifi_scanner.py --csv -o devices.csv
 | `-t SEC` | Wait time per host in seconds (default: `0.5`) | `python wifi_scanner.py -t 0.3` |
 | `--ping-only` | Use only ICMP ping (skip TCP fallback checks) | `python wifi_scanner.py --ping-only` |
 | `--force` | Allow scanning very large ranges (`> 4096` hosts) | `python wifi_scanner.py 10.0.0.0/16 --force` |
+| `--save-baseline [FILE]` | Save discovered devices as trusted baseline JSON (default: `baseline.json`) | `python wifi_scanner.py --save-baseline` |
+| `--baseline [FILE]` | Compare scan against a trusted baseline JSON file (default: `baseline.json`) | `python wifi_scanner.py --baseline baseline.json` |
 | `--pause` | Wait for `Enter` before closing (handy on Windows double-click) | `python wifi_scanner.py --pause` |
 
 ---
@@ -128,6 +138,7 @@ python wifi_scanner.py --csv -o devices.csv
 2. **Parallel Probing:** Uses a `ThreadPoolExecutor` (64 workers by default) to send 1 ping—and if needed, quick TCP connection checks on ports `80, 443, 445, 22`—so firewalled devices still trigger ARP.
 3. **ARP Table Inspection & Integrity Check:** Reads `/proc/net/arp` (Linux) or `arp -a` (Windows/macOS), normalizes MACs to `AA:BB:CC:DD:EE:FF`, and checks for duplicate MACs across different IPs.
 4. **MAC Intelligence & Reverse DNS:** Checks bit `0x02` for randomized MACs, looks up manufacturer OUI prefixes offline, and resolves hostnames concurrently.
+5. **Trusted Baseline Diff:** Saves known LAN devices to `baseline.json` (`--save-baseline` or **Trust Current LAN** in the UI) and labels future scans as `TRUSTED`, `NEW`, `MAC_CHANGED`, or `MISSING`.
 
 ---
 
@@ -136,8 +147,8 @@ python wifi_scanner.py --csv -o devices.csv
 | Version Tag | Draft | What It Adds | Status |
 |---|---|---|---|
 | `v0.1-draft1` | **Draft 1** | Baseline Scanner + Web Dashboard & Desktop GUI | Completed |
-| `v0.2-draft2` | **Draft 2** | ARP Spoofing Check, Randomized MAC Detection & OUI Vendor Lookup | **Current** |
-| `v0.3-draft3` | **Draft 3** | Trusted Baseline (`baseline.json`) & Rogue/Missing Device Alerts | Planned |
+| `v0.2-draft2` | **Draft 2** | ARP Spoofing Check, Randomized MAC Detection & OUI Vendor Lookup | Completed |
+| `v0.3-draft3` | **Draft 3** | Trusted Baseline (`baseline.json`) & Rogue/Missing Device Alerts | **Current** |
 | `v0.4-draft4` | **Draft 4** | On-Demand Host Port Scan, RTT Latency & Exposure Rating | Planned |
 | `v1.0-draft5` | **Draft 5** | mDNS/SSDP Discovery & Standalone HTML/Markdown Audit Report | Planned |
 
@@ -151,8 +162,8 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 Universal_Network_Scanner/
 ├── .github/workflows/
 │   └── ci.yml               # Cross-platform GitHub Actions test workflow
-├── wifi_scanner.py          # Core scanner engine, Draft 2 checks & CLI
-├── web_ui.py                # Built-in Python web server + async scan API
+├── wifi_scanner.py          # Core scanner engine, Draft 2/3 checks & CLI
+├── web_ui.py                # Built-in Python web server + async & baseline API
 ├── desktop_ui.py            # Native Tkinter desktop GUI app
 ├── static/
 │   └── index.html           # Web Dashboard frontend (HTML/CSS/JS, zero CDN)
@@ -161,8 +172,8 @@ Universal_Network_Scanner/
 │   ├── web-inspector.png    # Host Inspector output preview
 │   └── desktop-gui.png      # Desktop Tkinter GUI output preview
 ├── tests/
-│   ├── test_wifi_scanner.py # Unit tests for scanner, parsers & Draft 2 checks
-│   └── test_ui.py           # Unit tests for Web API & Desktop GUI helpers
+│   ├── test_wifi_scanner.py # Unit tests for scanner, parsers, Draft 2 & Draft 3 checks
+│   └── test_ui.py           # Unit tests for Web API, baseline endpoints & Desktop GUI helpers
 ├── pyproject.toml           # Optional package install config (pip install -e .)
 ├── requirements.txt         # Notes zero external dependencies
 ├── CHANGELOG.md             # Version history across drafts/phases

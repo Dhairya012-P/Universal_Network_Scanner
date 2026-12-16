@@ -10,6 +10,7 @@ Usage:
 import ipaddress
 import json
 import math
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -43,17 +44,25 @@ def ip_sort_key(ip_str):
         return 0
 
 
-def filter_devices(devices, status_filter="all", query=""):
-    """Filter device dicts by status ('all'|'active'|'arp-cached') and search query."""
+def filter_devices(devices, status_filter="all", query="", missing_devices=None):
+    """Filter device dicts by status/baseline filter and search query."""
     q = (query or "").strip().lower()
+    missing = list(missing_devices or [])
+    if status_filter == "missing":
+        pool = missing
+    elif status_filter == "alerts":
+        pool = [d for d in devices if d.get("baseline_status") in ("NEW", "MAC_CHANGED")]
+    elif status_filter == "all":
+        pool = list(devices) + missing
+    else:
+        pool = [d for d in devices if d.get("status") == status_filter]
+
     out = []
-    for d in devices:
-        if status_filter != "all" and d.get("status") != status_filter:
-            continue
+    for d in pool:
         if q:
             haystack = (
                 f"{d.get('ip', '')} {d.get('mac', '')} "
-                f"{d.get('vendor', '')} {d.get('hostname', '')}"
+                f"{d.get('vendor', '')} {d.get('baseline_status', '')} {d.get('hostname', '')}"
             ).lower()
             if q not in haystack:
                 continue
@@ -87,19 +96,26 @@ def resolve_role(ip, gateway_ip, local_ip):
 class NetworkScannerApp:
     """Asymmetric split-instrument Tkinter desktop application."""
 
-    def __init__(self, root):
+    def __init__(self, root, baseline_path=None):
         self.root = root
         self.root.title("Universal Network Scanner")
-        self.root.geometry("1060x660")
-        self.root.minsize(900, 580)
+        self.root.geometry("1120x680")
+        self.root.minsize(960, 580)
         self.root.configure(bg=COLORS["sand"])
 
         self.default_network = wifi_scanner.get_default_network()
         self.local_ip = wifi_scanner.get_local_ip()
         self.gateway_ip = wifi_scanner.infer_gateway_ip(self.default_network)
         self.current_target = self.default_network
+        self.baseline_path = (
+            Path(baseline_path)
+            if baseline_path
+            else Path(__file__).resolve().parent / wifi_scanner.DEFAULT_BASELINE_FILE
+        )
 
         self.devices = []
+        self.baseline_report = None
+        self.last_elapsed = None
         self.selected_ip = None
         self.sort_col = "ip"
         self.sort_asc = True
@@ -277,6 +293,45 @@ class NetworkScannerApp:
         )
         self.scan_btn.pack(side="right")
 
+        base_row = tk.Frame(deck, bg=COLORS["sage"])
+        base_row.pack(fill="x", pady=(8, 0))
+        self.trust_btn = tk.Button(
+            base_row,
+            text="TRUST CURRENT LAN",
+            command=self.trust_current_lan,
+            state="disabled",
+            bg=COLORS["sage_deep"],
+            fg=COLORS["sand"],
+            activebackground=COLORS["sage_line"],
+            activeforeground=COLORS["sand"],
+            relief="flat",
+            highlightbackground=COLORS["sage_line"],
+            highlightthickness=1,
+            font=("Cascadia Code", 8, "bold"),
+            pady=5,
+            cursor="hand2",
+        )
+        self.trust_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        self.clear_baseline_btn = tk.Button(
+            base_row,
+            text="CLEAR",
+            command=self.clear_baseline,
+            state="normal" if self.baseline_path.exists() else "disabled",
+            bg=COLORS["sage"],
+            fg=COLORS["sage_muted"],
+            activebackground=COLORS["sage_deep"],
+            activeforeground=COLORS["sand"],
+            relief="flat",
+            highlightbackground=COLORS["sage_line"],
+            highlightthickness=1,
+            font=("Cascadia Code", 8),
+            padx=8,
+            pady=5,
+            cursor="hand2",
+        )
+        self.clear_baseline_btn.pack(side="right")
+
         self.params_btn = tk.Button(
             deck,
             text="Parameters & Export  ▾",
@@ -400,7 +455,13 @@ class NetworkScannerApp:
         )
         self.search_entry.pack(side="left", ipady=3, padx=(0, 8))
 
-        for label, val in (("ALL", "all"), ("ACTIVE", "active"), ("CACHED", "arp-cached")):
+        for label, val in (
+            ("ALL", "all"),
+            ("ACTIVE", "active"),
+            ("CACHED", "arp-cached"),
+            ("ALERTS", "alerts"),
+            ("MISSING", "missing"),
+        ):
             tk.Radiobutton(
                 filt_box,
                 text=label,
@@ -434,7 +495,7 @@ class NetworkScannerApp:
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
 
-        cols = ("role", "ip", "mac", "status", "vendor", "hostname")
+        cols = ("role", "ip", "mac", "status", "trust", "vendor", "hostname")
         self.tree = ttk.Treeview(
             table_frame,
             columns=cols,
@@ -447,16 +508,28 @@ class NetworkScannerApp:
             "ip": "IP ADDRESS",
             "mac": "MAC ADDRESS",
             "status": "STATUS",
+            "trust": "BASELINE",
             "vendor": "VENDOR",
             "hostname": "HOSTNAME",
         }
-        widths = {"role": 55, "ip": 130, "mac": 150, "status": 85, "vendor": 135, "hostname": 200}
+        widths = {
+            "role": 50,
+            "ip": 122,
+            "mac": 144,
+            "status": 80,
+            "trust": 100,
+            "vendor": 125,
+            "hostname": 190,
+        }
         for col in cols:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
             self.tree.column(col, width=widths[col], anchor="w")
 
         self.tree.tag_configure("active", foreground=COLORS["sage_deep"])
         self.tree.tag_configure("arp-cached", foreground=COLORS["crimson"])
+        self.tree.tag_configure("trust_trusted", foreground=COLORS["sage_deep"])
+        self.tree.tag_configure("trust_alert", foreground=COLORS["crimson"])
+        self.tree.tag_configure("trust_missing", foreground=COLORS["ink_muted"])
 
         vsb = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
@@ -599,22 +672,22 @@ class NetworkScannerApp:
                     )
                 elif kind == "done":
                     elapsed = time.perf_counter() - self.scan_started_at
+                    self.last_elapsed = elapsed
                     self.devices = payload
                     self.scanning = False
                     self.scan_btn.configure(state="normal", text="SCAN")
                     self.state_badge.configure(text="READY", bg=COLORS["sage_deep"], fg=COLORS["sand"])
                     self.progress.configure(value=0)
                     self.scope_info_var.set(self.current_target)
-                    active = sum(1 for d in self.devices if d["status"] == "active")
-                    cached = len(self.devices) - active
-                    integrity = wifi_scanner.analyze_arp_integrity(self.devices)
-                    arp_tag = "ARP: CLEAN" if integrity["status"] == "clean" else "ARP: SPOOF WARNING"
-                    self.telemetry_var.set(
-                        f"{len(self.devices)} HOSTS  ·  {active} ACTIVE  ·  {cached} CACHED  ·  {elapsed:.2f}s  ·  {arp_tag}"
-                    )
+                    self._apply_baseline()
+                    self._update_telemetry()
                     state_str = "normal" if self.devices else "disabled"
                     self.export_json_btn.configure(state=state_str)
                     self.export_csv_btn.configure(state=state_str)
+                    self.trust_btn.configure(state=state_str)
+                    self.clear_baseline_btn.configure(
+                        state="normal" if self.baseline_path.exists() else "disabled"
+                    )
                     self._refresh_table()
                     self._draw_radar()
                 elif kind == "error":
@@ -628,26 +701,111 @@ class NetworkScannerApp:
             pass
         self.root.after(100, self._poll_queue)
 
+    def _all_display_devices(self):
+        missing = self.baseline_report.get("missing_devices", []) if self.baseline_report else []
+        return list(self.devices) + list(missing)
+
+    def _apply_baseline(self):
+        if not self.baseline_path.exists():
+            self.baseline_report = None
+            for d in self.devices:
+                d.pop("baseline_status", None)
+                d.pop("expected_mac", None)
+            return
+        try:
+            baseline = wifi_scanner.load_baseline(self.baseline_path)
+            report = wifi_scanner.compare_baseline(self.devices, baseline)
+            self.devices = report["devices"]
+            self.baseline_report = report
+        except ValueError as exc:
+            self.baseline_report = None
+            messagebox.showwarning("Baseline Error", str(exc))
+
+    def _update_telemetry(self):
+        active = sum(1 for d in self.devices if d["status"] == "active")
+        cached = len(self.devices) - active
+        integrity = wifi_scanner.analyze_arp_integrity(self.devices)
+        arp_tag = "ARP: CLEAN" if integrity["status"] == "clean" else "ARP: SPOOF WARNING"
+        elapsed_str = f"{self.last_elapsed:.2f}s" if self.last_elapsed is not None else "—"
+        base_tag = "NO BASELINE"
+        if self.baseline_report:
+            c = self.baseline_report["counts"]
+            if self.baseline_report["status"] == "clean":
+                base_tag = "BASELINE: CLEAN"
+            else:
+                base_tag = f"BASELINE: {c['NEW']} NEW · {c['MAC_CHANGED']} CHG · {c['MISSING']} MISS"
+        self.telemetry_var.set(
+            f"{len(self.devices)} HOSTS  ·  {active} ACTIVE  ·  {cached} CACHED  ·  {elapsed_str}  ·  {arp_tag}  ·  {base_tag}"
+        )
+
+    def trust_current_lan(self):
+        if not self.devices:
+            return
+        try:
+            wifi_scanner.save_baseline(self.baseline_path, self.devices, network=self.current_target)
+        except OSError as exc:
+            messagebox.showerror("Baseline Error", f"Could not save baseline: {exc}")
+            return
+        self._apply_baseline()
+        self.clear_baseline_btn.configure(state="normal")
+        self._update_telemetry()
+        self._refresh_table()
+        self._draw_radar()
+        if self.selected_ip:
+            self._open_inspector(self.selected_ip)
+
+    def clear_baseline(self):
+        if self.baseline_path.exists():
+            try:
+                self.baseline_path.unlink()
+            except OSError as exc:
+                messagebox.showerror("Baseline Error", f"Could not remove baseline: {exc}")
+                return
+        self._apply_baseline()
+        self.clear_baseline_btn.configure(state="disabled")
+        self._update_telemetry()
+        self._refresh_table()
+        self._draw_radar()
+        if self.selected_ip:
+            self._open_inspector(self.selected_ip)
+
     def _refresh_table(self):
         for iid in self.tree.get_children():
             self.tree.delete(iid)
 
-        rows = filter_devices(self.devices, self.filter_var.get(), self.search_var.get())
+        missing = self.baseline_report.get("missing_devices", []) if self.baseline_report else []
+        rows = filter_devices(
+            self.devices,
+            self.filter_var.get(),
+            self.search_var.get(),
+            missing_devices=missing,
+        )
+        sort_key_map = {"trust": "baseline_status"}
+        actual_key = sort_key_map.get(self.sort_col, self.sort_col)
         rows.sort(
-            key=lambda d: ip_sort_key(d["ip"]) if self.sort_col == "ip" else str(d.get(self.sort_col, "")),
+            key=lambda d: ip_sort_key(d["ip"]) if actual_key == "ip" else str(d.get(actual_key, "")),
             reverse=not self.sort_asc,
         )
 
         for d in rows:
             role = resolve_role(d["ip"], self.gateway_ip, self.local_ip)
-            status_label = "ACTIVE" if d["status"] == "active" else "CACHED"
+            status_label = "OFFLINE" if d["status"] == "missing" else ("ACTIVE" if d["status"] == "active" else "CACHED")
+            trust = d.get("baseline_status", "—")
             vendor = d.get("vendor", wifi_scanner.lookup_mac_vendor(d["mac"]))
+            if trust in ("NEW", "MAC_CHANGED"):
+                row_tag = "trust_alert"
+            elif trust == "MISSING":
+                row_tag = "trust_missing"
+            elif trust == "TRUSTED":
+                row_tag = "trust_trusted"
+            else:
+                row_tag = d["status"]
             self.tree.insert(
                 "",
                 "end",
                 iid=d["ip"],
-                values=(role, d["ip"], d["mac"], status_label, vendor, d["hostname"]),
-                tags=(d["status"],),
+                values=(role, d["ip"], d["mac"], status_label, trust, vendor, d["hostname"]),
+                tags=(row_tag,),
             )
 
     def _sort_by(self, col):
@@ -673,15 +831,16 @@ class NetworkScannerApp:
             ip = dev["ip"]
             is_sel = ip == self.selected_ip
             is_active = dev.get("status") == "active"
-            line_color = COLORS["crimson"] if is_sel else (COLORS["sand"] if is_active else "#C48A5A")
+            is_alert = dev.get("baseline_status") in ("NEW", "MAC_CHANGED")
+            line_color = COLORS["crimson"] if (is_sel or is_alert) else (COLORS["sand"] if is_active else "#C48A5A")
             dash = () if is_active else (4, 3)
-            c.create_line(cx, cy, x, y, fill=line_color, width=2 if is_sel else 1, dash=dash)
-            fill = COLORS["crimson"] if is_sel else (COLORS["sand"] if is_active else COLORS["sage_deep"])
-            r = 6 if is_sel else 4
+            c.create_line(cx, cy, x, y, fill=line_color, width=2 if (is_sel or is_alert) else 1, dash=dash)
+            fill = COLORS["crimson"] if (is_sel or is_alert) else (COLORS["sand"] if is_active else COLORS["sage_deep"])
+            r = 6 if (is_sel or is_alert) else 4
             item = c.create_oval(
                 x - r, y - r, x + r, y + r,
                 fill=fill,
-                outline=COLORS["on_crimson"] if is_sel else COLORS["sand"],
+                outline=COLORS["on_crimson"] if (is_sel or is_alert) else COLORS["sand"],
                 width=1.5,
             )
             self.node_ip_map[item] = ip
@@ -693,7 +852,7 @@ class NetworkScannerApp:
         c.create_text(cx, cy + 18, text=self.gateway_ip or "LAN", fill=COLORS["sand"], font=("Cascadia Code", 7))
 
     def _select_ip(self, ip):
-        if not any(d["ip"] == ip for d in self.devices):
+        if not any(d["ip"] == ip for d in self._all_display_devices()):
             return
         self.selected_ip = ip
         if self.tree.exists(ip):
@@ -723,11 +882,13 @@ class NetworkScannerApp:
             self._open_inspector(self.selected_ip)
 
     def _open_inspector(self, ip):
-        dev = next((d for d in self.devices if d["ip"] == ip), None)
+        dev = next((d for d in self._all_display_devices() if d["ip"] == ip), None)
         if not dev:
             return
         role = resolve_role(ip, self.gateway_ip, self.local_ip) or "LAN Host"
-        self.insp_title_lbl.configure(text=f"Host Inspector — {ip}  ({role})")
+        trust = dev.get("baseline_status")
+        title_suffix = f"{role} · {trust}" if trust else role
+        self.insp_title_lbl.configure(text=f"Host Inspector — {ip}  ({title_suffix})")
         self.insp_text.configure(state="normal")
         self.insp_text.delete("1.0", "end")
         self.insp_text.insert("1.0", json.dumps(dev, indent=2))
@@ -746,7 +907,7 @@ class NetworkScannerApp:
     def _copy_selected(self, mode):
         if not self.selected_ip:
             return
-        dev = next((d for d in self.devices if d["ip"] == self.selected_ip), None)
+        dev = next((d for d in self._all_display_devices() if d["ip"] == self.selected_ip), None)
         if not dev:
             return
         text = dev["ip"] if mode == "ip" else (dev["mac"] if mode == "mac" else json.dumps(dev, indent=2))
@@ -754,7 +915,8 @@ class NetworkScannerApp:
         self.root.clipboard_append(text)
 
     def _export(self, fmt):
-        if not self.devices:
+        all_devices = self._all_display_devices()
+        if not all_devices:
             return
         ext = ".json" if fmt == "json" else ".csv"
         path = filedialog.asksaveasfilename(
@@ -764,7 +926,7 @@ class NetworkScannerApp:
         )
         if not path:
             return
-        content = json.dumps(self.devices, indent=2) if fmt == "json" else wifi_scanner.format_csv(self.devices)
+        content = json.dumps(all_devices, indent=2) if fmt == "json" else wifi_scanner.format_csv(all_devices)
         with open(path, "w", encoding="utf-8") as f:
             f.write(content + "\n")
 
